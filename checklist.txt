@@ -375,3 +375,52 @@ Release 0.09
 
 Not in 0.09
   IPv6, DNS over TCP, UDP path MTU
+
+
+libresock 0.10 checklist
+========================
+
+Each finished step is ticked here, then committed and pushed.
+Fuzzing is run in GitHub Actions only.
+
+Step 1: DNS over TCP (RFC 1035 4.2.2, RFC 7766)
+  [ ] A truncated UDP reply retries the same lookup over TCP
+  [ ] Send and read the 2-byte length prefix; the reply may arrive in
+      any number of segments
+  [ ] Fixed reply buffer per query, 4096 bytes by default; a longer
+      reply is LS_DNS_TRUNCATED
+  [ ] The overall lookup timeout covers both UDP and TCP
+  [ ] Close or detach the connection on every exit, so that a late event
+      cannot reach a reused query slot
+  [ ] Fail cleanly on refusal, reset, early close, a full connection
+      table or no TCP secret
+  [ ] Unit tests for each of the above
+  [ ] Done when: a name too large for UDP resolves
+
+Step 2: TCP timestamps (RFC 7323)
+  [ ] Negotiate on the SYN, including simultaneous open
+  [ ] Send the option on every later segment, with a clock offset that
+      differs per connection
+  [ ] Take RTT samples from the echoed timestamp
+  [ ] Count the 12 option bytes in segment sizes, congestion control and
+      path MTU probing
+  [ ] At most 3 SACK blocks when timestamps are on
+  [ ] Unit tests, including a peer without timestamps
+
+Step 3: PAWS
+  [ ] Keep TS.Recent, updated only as RFC 7323 4.3 allows
+  [ ] Drop segments with an older timestamp and answer with an ACK;
+      resets are exempt
+  [ ] Stop trusting TS.Recent after 24 days of silence
+  [ ] Unit tests: wrapped timestamps, old duplicates, reordering
+  [ ] Fuzz seeds with timestamps
+
+Release 0.10
+  [ ] All tests pass with gcc and clang
+  [ ] Run the tests under AddressSanitizer
+  [ ] make format-check passes
+  [ ] Update README
+  [ ] Tag version 0.10
+
+Not in 0.10
+  IPv6, UDP path MTU, delayed ACK, Nagle
