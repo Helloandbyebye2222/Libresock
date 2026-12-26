@@ -13,6 +13,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "libresock/dhcp_client.h"
 #include "libresock/dns.h"
 #include "libresock/dump.h"
 #include "libresock/ether.h"
@@ -159,6 +160,8 @@ static const char *tcp_error(enum ls_tcp_error error)
 		return "timed out";
 	case LS_TCP_RESET:
 		return "reset";
+	case LS_TCP_ADDR_LOST:
+		return "address lost";
 	default:
 		return "closed";
 	}
@@ -274,6 +277,68 @@ static void resolved(struct ls_netif *nif, const char *name,
 	connect_to(nif, ip, now);
 }
 
+/* What -D has to finish once there is an address. */
+struct setup {
+	struct ls_dns *dns;
+	unsigned char server[4]; /* -d, else from the lease */
+	int have_server, have_dns;
+	const unsigned char *peer; /* -c with an address */
+	const char *name;	   /* -c with a name */
+	int started;		   /* -c is under way */
+};
+
+static int start_dns(struct ls_dns *dns, struct ls_netif *nif,
+		     const unsigned char *server)
+{
+	unsigned char key[16];
+
+	if (random_bytes(key, sizeof(key)) != 0) {
+		fprintf(stderr, "libresockd: cannot read /dev/urandom\n");
+		return -1;
+	}
+	if (ls_dns_init(dns, nif, server, key) != 0) {
+		fprintf(stderr, "libresockd: cannot reach the DNS server\n");
+		return -1;
+	}
+	return 0;
+}
+
+static void dhcp_event(struct ls_netif *nif, enum ls_dhcp_event event,
+		       const struct ls_dhcp_reply *lease, ls_time_t now,
+		       void *ctx)
+{
+	struct setup *s = ctx;
+	const unsigned char *ip = nif->ip, *gw = nif->gateway;
+	const unsigned char *server;
+
+	if (event == LS_DHCP_LOST) {
+		printf("dhcp: address lost\n");
+		fflush(stdout);
+		return;
+	}
+	printf("dhcp: %u.%u.%u.%u netmask %u.%u.%u.%u gateway %u.%u.%u.%u"
+	       " lease %lu s\n",
+	       ip[0], ip[1], ip[2], ip[3], nif->netmask[0], nif->netmask[1],
+	       nif->netmask[2], nif->netmask[3], gw[0], gw[1], gw[2], gw[3],
+	       (unsigned long)lease->lease);
+	fflush(stdout);
+
+	server = s->have_server ? s->server : lease->dns;
+	if (!s->have_dns && server[0] != 0)
+		s->have_dns = start_dns(s->dns, nif, server) == 0;
+	if (s->started)
+		return;
+	s->started = 1;
+	if (s->peer != NULL) {
+		connect_to(nif, s->peer, now);
+	} else if (s->name != NULL &&
+		   (!s->have_dns || ls_dns_resolve(s->dns, s->name, resolved,
+						   NULL, now) != 0)) {
+		fprintf(stderr, "libresockd: cannot look up %s\n", s->name);
+		failed = 1;
+	}
+}
+
 /* Parse "a.b.c.d".  Returns 0 or -1. */
 static int parse_ip(const char *s, unsigned char *ip)
 {
@@ -319,7 +384,11 @@ static int parse_target(const char *s, unsigned char *ip, unsigned int *port)
 int main(int argc, char **argv)
 {
 	static const unsigned char mac[6] = { 0x02, 0, 0, 0, 0, 0x02 };
-	static const unsigned char ip[4] = { 10, 0, 0, 2 };
+	static const unsigned char fixed_ip[4] = { 10, 0, 0, 2 };
+	static const unsigned char no_ip[4] = { 0 };
+	static struct ls_dhcp dhcp;
+	static struct setup setup;
+	int use_dhcp = 0, have_route = 0;
 	static unsigned char buf[2048];
 	static struct ls_netif nif;
 	const char *ifname = "tap0";
@@ -343,6 +412,10 @@ int main(int argc, char **argv)
 
 		if (strcmp(opt, "-v") == 0) {
 			verbose = 1;
+			continue;
+		}
+		if (strcmp(opt, "-D") == 0) {
+			use_dhcp = 1;
 			continue;
 		}
 		if (i + 1 >= argc)
@@ -391,9 +464,11 @@ int main(int argc, char **argv)
 		} else if (strcmp(opt, "-m") == 0) {
 			if (parse_ip_option("netmask", val, netmask) != 0)
 				return 2;
+			have_route = 1;
 		} else if (strcmp(opt, "-g") == 0) {
 			if (parse_ip_option("gateway", val, gateway) != 0)
 				return 2;
+			have_route = 1;
 		} else {
 			goto usage;
 		}
@@ -403,25 +478,32 @@ int main(int argc, char **argv)
 	if (i < argc)
 		goto usage;
 
+	if (use_dhcp && have_route) {
+		fprintf(stderr,
+			"libresockd: -D cannot be used with -m or -g\n");
+		return 2;
+	}
+
 	fd = ls_tap_open(ifname);
 	if (fd < 0) {
 		fprintf(stderr, "libresockd: %s: %s\n", ifname,
 			strerror(errno));
 		return 1;
 	}
-	ls_netif_init(&nif, mac, ip, tap_xmit, &fd);
+	ls_netif_init(&nif, mac, use_dhcp ? no_ip : fixed_ip, tap_xmit, &fd);
 	if (probe_secs != 0)
 		nif.tcp_probe_wait = (ls_time_t)probe_secs * 1000;
-	if (ls_netif_set_route(&nif, netmask, gateway) != 0) {
+	if (!use_dhcp && ls_netif_set_route(&nif, netmask, gateway) != 0) {
 		fprintf(stderr, "libresockd: bad netmask or gateway\n");
 		return 2;
 	}
-	if (by_name && !have_server) {
+	if (by_name && !have_server && !use_dhcp) {
 		fprintf(stderr, "libresockd: %s needs a DNS server (use -d)\n",
 			target);
 		return 2;
 	}
-	if (target != NULL && !by_name && ls_ip_next_hop(&nif, peer) == NULL) {
+	if (!use_dhcp && target != NULL && !by_name &&
+	    ls_ip_next_hop(&nif, peer) == NULL) {
 		fprintf(stderr, "libresockd: no route to %s (use -g)\n",
 			target);
 		return 2;
@@ -440,24 +522,33 @@ int main(int argc, char **argv)
 		fprintf(stderr, "libresockd: cannot listen\n");
 		return 1;
 	}
-	if (have_server) {
+	if (!use_dhcp) {
+		if (have_server && start_dns(&dns, &nif, server) != 0)
+			return 2;
+		printf("libresockd 0.06: 10.0.0.2 on %s\n", ifname);
+	} else {
 		unsigned char key[16];
 
-		if (random_bytes(key, sizeof(key)) != 0) {
-			fprintf(stderr,
-				"libresockd: cannot read /dev/urandom\n");
+		setup.dns = &dns;
+		setup.have_server = have_server;
+		if (have_server)
+			memcpy(setup.server, server, 4);
+		if (target != NULL && by_name)
+			setup.name = name;
+		else if (target != NULL)
+			setup.peer = peer;
+		if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0 ||
+		    random_bytes(key, sizeof(key)) != 0 ||
+		    ls_dhcp_start(&dhcp, &nif, key, dhcp_event, &setup,
+				  to_ms(&ts)) != 0) {
+			fprintf(stderr, "libresockd: cannot start DHCP\n");
 			return 1;
 		}
-		if (ls_dns_init(&dns, &nif, server, key) != 0) {
-			fprintf(stderr,
-				"libresockd: cannot reach the DNS server\n");
-			return 2;
-		}
+		printf("libresockd 0.06: DHCP on %s\n", ifname);
 	}
-	printf("libresockd 0.06: 10.0.0.2 on %s\n", ifname);
 	fflush(stdout);
 
-	if (target != NULL) {
+	if (!use_dhcp && target != NULL) {
 		if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
 			perror("libresockd: clock_gettime");
 			return 1;
@@ -505,7 +596,9 @@ int main(int argc, char **argv)
 				ls_ether_input(&nif, buf, (size_t)n, now);
 		}
 		ls_tcp_tick(&nif, now);
-		if (have_server)
+		if (use_dhcp)
+			ls_dhcp_tick(&dhcp, now);
+		if (use_dhcp ? setup.have_dns : have_server)
 			ls_dns_tick(&dns, now);
 	}
 
@@ -514,7 +607,8 @@ int main(int argc, char **argv)
 
 usage:
 	fprintf(stderr,
-		"usage: %s [-v] [-l percent] [-m netmask] [-g gateway]"
+		"usage: %s [-v] [-D] [-l percent] [-m netmask]"
+		" [-g gateway]"
 		" [-d server]"
 		" [-c host:port]"
 		" [-s bytes] [-p seconds] [interface]\n",

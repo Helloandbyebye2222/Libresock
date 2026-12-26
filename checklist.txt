@@ -275,8 +275,8 @@ Step 4: Lease handling
   [x] Unit tests
 
 Step 5: libresockd
-  [ ] -D option to configure the stack with DHCP
-  [ ] Done when: libresockd gets a lease from dnsmasq on the TAP device
+  [x] -D option to configure the stack with DHCP
+  [x] Done when: libresockd gets a lease from dnsmasq on the TAP device
       and answers on that address
 
 Release 0.07
