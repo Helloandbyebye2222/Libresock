@@ -373,7 +373,7 @@ int main(int argc, char **argv)
 			return 2;
 		}
 	}
-	printf("libresockd 0.03: 10.0.0.2 on %s\n", ifname);
+	printf("libresockd 0.04: 10.0.0.2 on %s\n", ifname);
 	fflush(stdout);
 
 	if (target != NULL) {

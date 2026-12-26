@@ -1,4 +1,4 @@
-libresock 0.03
+libresock 0.04
 ==============
 
 A free TCP/IP stack that runs in Linux userspace over a TAP device.
@@ -6,7 +6,7 @@ Written in GNU C89.  Author: Alexander.
 
 Status
 ------
-Version 0.03.  libresockd answers on 10.0.0.2:
+Version 0.04.  libresockd answers on 10.0.0.2:
 
   ARP, ping
   UDP port 7    echo
@@ -17,10 +17,16 @@ The library offers ls_udp_bind/ls_udp_send and ls_tcp_listen/
 ls_tcp_connect/ls_tcp_send/ls_tcp_recv/ls_tcp_close.  Both APIs are callback based; see the headers
 in include/libresock and the daemon in apps/.
 
+There is also a small DNS resolver, ls_dns_init/ls_dns_resolve/
+ls_dns_tick.  It looks up A records, retries, and caches answers.
+
 Limitations
 -----------
   - No IP fragmentation, IPv6 or DHCP.  Routing is one netmask and one
     default gateway.
+  - DNS is A records over UDP only, from one server.  A truncated reply
+    is an error, pending lookups cannot be cancelled, and failed lookups
+    are not cached.
   - TCP does not support simultaneous open.
   - No path MTU discovery: large segments can stall on a path with an
     MTU below 1500.
@@ -96,9 +102,17 @@ The host can act as the gateway, forwarding and translating (NAT) for
        --ctstate RELATED,ESTABLISHED -j ACCEPT
 
 Then name the gateway.  The netmask is 255.255.255.0 unless -m says
-otherwise.  There is no DNS, so give an IP address of a TCP server:
+otherwise.  Give the address of a TCP server:
 
   ./libresockd -g 10.0.0.1 -c ADDRESS:PORT tap0
+
+Or give a host name, and name a DNS server with -d:
+
+  ./libresockd -g 10.0.0.1 -d 1.1.1.1 -c example.com:80 tap0
+
+If this times out, a VPN on the host (Cloudflare WARP, for example) may
+be taking the forwarded traffic around the NAT rule.  Disconnect it and
+try again.
 
 To undo, repeat the iptables commands with -D in place of -A, and set
 net.ipv4.ip_forward back to its old value.
