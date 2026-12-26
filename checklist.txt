@@ -384,18 +384,18 @@ Each finished step is ticked here, then committed and pushed.
 Fuzzing is run in GitHub Actions only.
 
 Step 1: DNS over TCP (RFC 1035 4.2.2, RFC 7766)
-  [ ] A truncated UDP reply retries the same lookup over TCP
-  [ ] Send and read the 2-byte length prefix; the reply may arrive in
+  [x] A truncated UDP reply retries the same lookup over TCP
+  [x] Send and read the 2-byte length prefix; the reply may arrive in
       any number of segments
-  [ ] Fixed reply buffer per query, 4096 bytes by default; a longer
+  [x] Fixed reply buffer per query, 4096 bytes by default; a longer
       reply is LS_DNS_TRUNCATED
-  [ ] The overall lookup timeout covers both UDP and TCP
-  [ ] Close or detach the connection on every exit, so that a late event
+  [x] The overall lookup timeout covers both UDP and TCP
+  [x] Close or detach the connection on every exit, so that a late event
       cannot reach a reused query slot
-  [ ] Fail cleanly on refusal, reset, early close, a full connection
+  [x] Fail cleanly on refusal, reset, early close, a full connection
       table or no TCP secret
-  [ ] Unit tests for each of the above
-  [ ] Done when: a name too large for UDP resolves
+  [x] Unit tests for each of the above
+  [x] Done when: a name too large for UDP resolves
 
 Step 2: TCP timestamps (RFC 7323)
   [ ] Negotiate on the SYN, including simultaneous open

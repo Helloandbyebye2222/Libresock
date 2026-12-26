@@ -20,6 +20,7 @@ in include/libresock and the daemon in apps/.
 
 There is also a small DNS resolver, ls_dns_init/ls_dns_resolve/
 ls_dns_tick.  It looks up A records, retries, and caches answers.
+A truncated UDP reply is asked for again over TCP.
 
 The DHCP client, ls_dhcp_start/ls_dhcp_tick, gets an address, netmask
 and gateway, checks by ARP that the address is free, and renews the
@@ -43,9 +44,9 @@ Limitations
   - 4 datagrams can be reassembled at once, each for up to 30 seconds; a
     fifth replaces the oldest, and overlapping fragments drop the whole
     datagram.  Broadcasts are neither reassembled nor fragmented.
-  - DNS is A records over UDP only, from one server.  A truncated reply
-    is an error, pending lookups cannot be cancelled, and failed lookups
-    are not cached.
+  - DNS is A records only, from one server.  A reply over TCP may be at
+    most 4096 bytes.  Pending lookups cannot be cancelled, and failed
+    lookups are not cached.
   - DHCP takes the first offer, uses one router and one DNS server, and
     never sends RELEASE.
   - Path MTU discovery (RFC 1191) is for TCP only and relies on ICMP:

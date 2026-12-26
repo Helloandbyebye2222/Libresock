@@ -253,7 +253,7 @@ static const char *dns_error(enum ls_dns_status status)
 	case LS_DNS_SERVER_FAILURE:
 		return "server failure";
 	case LS_DNS_TRUNCATED:
-		return "reply too long";
+		return "reply truncated";
 	case LS_DNS_TIMEOUT:
 		return "timed out";
 	default:

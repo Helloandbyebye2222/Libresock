@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "libresock/tcp.h"
 #include "libresock/time.h"
 
 #define LS_DNS_PORT	 53
@@ -22,7 +23,7 @@ enum ls_dns_status {
 	LS_DNS_NO_NAME,	   /* the name does not exist */
 	LS_DNS_NO_ADDRESS, /* the name has no A record */
 	LS_DNS_SERVER_FAILURE,
-	LS_DNS_TRUNCATED, /* too long for a UDP reply */
+	LS_DNS_TRUNCATED, /* too long for UDP, and TCP did not help */
 	LS_DNS_TIMEOUT	  /* the server did not answer */
 };
 
@@ -50,6 +51,9 @@ enum ls_dns_status ls_dns_parse_reply(const unsigned char *msg, size_t len,
 #define LS_DNS_CACHE	  8
 #define LS_DNS_TIMEOUT_MS 7000
 #define LS_DNS_MAX_TTL	  86400 /* seconds a cached answer is kept */
+#ifndef LS_DNS_TCP_MAX
+#define LS_DNS_TCP_MAX 4096 /* longest reply accepted over TCP */
+#endif
 
 struct ls_netif;
 struct ls_dns;
@@ -74,6 +78,11 @@ struct ls_dns_query {
 	int sends;
 	ls_time_t started, next_send;
 	unsigned char ip[4]; /* the cached answer */
+	/* Retrying over TCP, after a truncated UDP reply. */
+	int tcp;
+	struct ls_tcp_conn *conn;	       /* NULL once it is gone */
+	size_t got;			       /* bytes in buf */
+	unsigned char buf[LS_DNS_TCP_MAX + 2]; /* length, then reply */
 };
 
 struct ls_dns_entry {
@@ -93,7 +102,8 @@ struct ls_dns {
 
 /*
  * Use the DNS server at server, reached through nif.  secret is 16 random
- * bytes.  Set up the route first.  dns must stay alive as long as nif is
+ * bytes.  Set up the route first, and call ls_tcp_set_secret, without
+ * which truncated replies cannot be fetched over TCP.  dns must stay alive as long as nif is
  * in use.  Returns 0, or -1 if the server cannot be reached.
  */
 int ls_dns_init(struct ls_dns *dns, struct ls_netif *nif,
