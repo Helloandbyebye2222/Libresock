@@ -53,6 +53,12 @@ You need a C compiler, make and the Linux kernel headers.
   make check    run the tests
   make clean    remove build output
 
+The code is formatted with clang-format, using the rules in
+.clang-format:
+
+  make format         reformat the sources
+  make format-check   fail if any source needs reformatting
+
 Running
 -------
 Create the interface once (it lasts until reboot):

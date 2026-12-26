@@ -6,6 +6,8 @@ CC       = cc
 AR       = ar
 CFLAGS   = -std=gnu89 -Wall -Wextra -Wdeclaration-after-statement -g
 CPPFLAGS = -Iinclude
+CLANG_FORMAT = clang-format
+FORMAT_SRCS  = $(wildcard include/libresock/*.h src/*.[ch] apps/*.c tests/*.c)
 
 LIB      = libresock.a
 DAEMON   = libresockd
@@ -51,7 +53,13 @@ check: $(TESTS)
 	./tests/test_dns
 	./tests/test_resolver
 
+format:
+	$(CLANG_FORMAT) -i $(FORMAT_SRCS)
+
+format-check:
+	$(CLANG_FORMAT) --dry-run -Werror $(FORMAT_SRCS)
+
 clean:
 	rm -f src/*.o apps/*.o tests/*.o $(LIB) $(DAEMON) $(TESTS)
 
-.PHONY: all check clean
+.PHONY: all check format format-check clean
