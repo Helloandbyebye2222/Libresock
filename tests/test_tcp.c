@@ -11,6 +11,7 @@
 #include "libresock/checksum.h"
 #include "libresock/ether.h"
 #include "libresock/icmp.h"
+#include "../src/tcp_internal.h"
 
 #define CHECK(x)                                                               \
 	do {                                                                   \
@@ -34,6 +35,7 @@ static unsigned int window = 8192;
 static int payload;
 static int datas, connects, last_error;
 static struct ls_tcp_conn *conn;
+static unsigned int syn_mss; /* MSS option on the peer's SYN; 0: none */
 
 static const unsigned char our_ip[4] = { 10, 0, 0, 2 };
 static const unsigned char peer_ip[4] = { 10, 0, 0, 1 };
@@ -108,6 +110,15 @@ static void feed(unsigned int dport, uint32_t seq, uint32_t ack,
 	s[15] = (unsigned char)window;
 	for (i = 0; payload && i < (int)dlen; i++)
 		s[20 + i] = (unsigned char)(seq + i);
+	if ((flags & SYN) && syn_mss != 0) {
+		s[12] = 0x60;
+		s[20] = 2;
+		s[21] = 4;
+		s[22] = (unsigned char)(syn_mss >> 8);
+		s[23] = (unsigned char)syn_mss;
+		len += 4;
+		p[11] = (unsigned char)len;
+	}
 	sum = ls_checksum(p, 12 + len) ^ (corrupt ? 1 : 0);
 	s[16] = (unsigned char)(sum >> 8);
 	s[17] = (unsigned char)sum;
@@ -138,6 +149,7 @@ static void reset(void)
 	conn = NULL;
 	window = 8192;
 	datas = connects = last_error = 0;
+	syn_mss = 0;
 }
 
 /* Complete a handshake; returns our next sequence number. */
@@ -370,6 +382,39 @@ static void test_frag_needed(void)
 	n = open_big();
 	too_big(n, 68, 0, 0, 36); /* the floor */
 	CHECK(conn->mss == 536);
+}
+
+static void test_pmtu_cache(void)
+{
+	unsigned char ip[4] = { 10, 0, 1, 0 };
+	struct ls_tcp_conn *c;
+	uint32_t n;
+	int i;
+
+	/* What one connection learns, the next ones start with. */
+	n = open_big();
+	too_big(n, 1000, 0, 0, 36);
+	syn_mss = 1460;
+	conn->state = LS_TCP_FREE;
+	open_conn();
+	CHECK(conn->mss == 960 && conn->peer_mss == 1460);
+	c = ls_tcp_connect(&nif, peer_ip, 4000, handler, NULL, 30);
+	feed(S_SPORT, 7000, S_SEQ + 1, SYN | ACK, 0, 0, 40);
+	CHECK(c->mss == 960 && c->peer_mss == 1460);
+	/* The peer's limit still wins when it is smaller. */
+	CHECK(ls_tcp_pmtu_mss(&nif, peer_ip, 700) == 700);
+
+	/* A full cache replaces the oldest entry. */
+	reset();
+	for (i = 0; i <= LS_TCP_PMTUS; i++) {
+		ip[3] = (unsigned char)i;
+		ls_tcp_pmtu_lower(&nif, ip, 900, 100 + i);
+	}
+	CHECK(ls_tcp_pmtu_mss(&nif, ip, 1460) == 900);
+	ip[3] = 1;
+	CHECK(ls_tcp_pmtu_mss(&nif, ip, 1460) == 900);
+	ip[3] = 0;
+	CHECK(ls_tcp_pmtu_mss(&nif, ip, 1460) == 1460);
 }
 
 int main(void)
@@ -743,6 +788,7 @@ int main(void)
 	}
 
 	test_frag_needed();
+	test_pmtu_cache();
 	test_window();
 	test_timeout();
 	test_fast_recovery();

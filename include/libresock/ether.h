@@ -35,6 +35,7 @@ struct ls_netif {
 	struct ls_udp_port udp[LS_UDP_PORTS];
 	struct ls_tcp_listener tcp_listen[LS_TCP_LISTENERS];
 	struct ls_tcp_conn tcp[LS_TCP_CONNS];
+	struct ls_tcp_pmtu tcp_pmtu[LS_TCP_PMTUS];
 	unsigned char tcp_secret[LS_TCP_SECRET_LEN];
 	int tcp_has_secret;    /* see ls_tcp_set_secret */
 	unsigned int tcp_port; /* last ephemeral port; 0 before the first */

@@ -116,7 +116,8 @@ static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
 
 	c->state = LS_TCP_ESTABLISHED;
 	c->rcv_nxt = seq + 1; /* data on a SYN is sent again */
-	c->mss = parse_mss(seg, hlen);
+	c->peer_mss = parse_mss(seg, hlen);
+	c->mss = ls_tcp_pmtu_mss(nif, c->ip, c->peer_mss);
 	c->snd_una = ack;
 	c->snd_wnd = ((unsigned int)seg[14] << 8) | seg[15];
 	c->max_wnd = c->snd_wnd;
@@ -168,7 +169,8 @@ static void unknown(struct ls_netif *nif, const unsigned char *src,
 	c->rcv_nxt = seq + 1;
 	c->snd_una = ls_tcp_isn(nif, dport, src, sport, now);
 	c->snd_nxt = c->snd_una + 1;
-	c->mss = parse_mss(seg, hlen);
+	c->peer_mss = parse_mss(seg, hlen);
+	c->mss = ls_tcp_pmtu_mss(nif, src, c->peer_mss);
 	c->rto = LS_TCP_INIT_RTO;
 	ls_tcp_rtt_begin(c, c->snd_nxt, now);
 	c->handler = l->handler;

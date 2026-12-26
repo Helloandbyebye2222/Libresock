@@ -15,6 +15,7 @@
 #define LS_TCP_HDR_LEN	  20
 #define LS_TCP_CONNS	  16
 #define LS_TCP_LISTENERS  8
+#define LS_TCP_PMTUS	  16 /* remembered paths */
 #define LS_TCP_SECRET_LEN 16
 #define LS_TCP_EPHEMERAL  49152 /* first local port for connect */
 #define LS_TCP_MSS	  1460
@@ -76,6 +77,14 @@ struct ls_tcp_range {
 	uint32_t start, end;
 };
 
+/* A path that could not carry full-sized segments. */
+struct ls_tcp_pmtu {
+	int used;
+	unsigned char ip[4]; /* destination */
+	unsigned int mss;    /* what fits */
+	ls_time_t updated;   /* the last reduction */
+};
+
 struct ls_tcp_conn {
 	enum ls_tcp_state state;
 	enum ls_tcp_error error;
@@ -83,7 +92,8 @@ struct ls_tcp_conn {
 	unsigned int port, local_port;
 	uint32_t snd_una, snd_nxt; /* oldest unacked, next to send */
 	uint32_t rcv_nxt;	   /* next expected from the peer */
-	unsigned int mss;	   /* the peer's limit */
+	unsigned int mss;	   /* the size we send now */
+	unsigned int peer_mss;	   /* the peer's limit */
 	ls_time_t timer;	   /* last transmission or activity */
 	int retries;
 	unsigned int rto;	   /* current timeout, ms */

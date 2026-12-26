@@ -46,6 +46,12 @@ void ls_tcp_send_synack(struct ls_netif *nif, struct ls_tcp_conn *c,
 			ls_time_t now);
 void ls_tcp_send_syn(struct ls_netif *nif, struct ls_tcp_conn *c,
 		     ls_time_t now);
+/* The MSS to start with towards ip, never above the peer's. */
+unsigned int ls_tcp_pmtu_mss(const struct ls_netif *nif,
+			     const unsigned char *ip, unsigned int peer_mss);
+/* Remember that no more than mss fits on the way to ip. */
+void ls_tcp_pmtu_lower(struct ls_netif *nif, const unsigned char *ip,
+		       unsigned int mss, ls_time_t now);
 void ls_tcp_cc_init(struct ls_tcp_conn *c);
 /* Returns 1 if the oldest unacknowledged segment should be sent again. */
 int ls_tcp_cc_ack(struct ls_tcp_conn *c, unsigned int acked);

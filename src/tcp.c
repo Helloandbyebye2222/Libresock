@@ -330,6 +330,7 @@ void ls_tcp_frag_needed(struct ls_netif *nif, const unsigned char *quote,
 		if (mss >= c->mss)
 			return;
 		c->mss = mss;
+		ls_tcp_pmtu_lower(nif, c->ip, mss, now);
 		if (c->snd_nxt - c->snd_una == (c->fin_sent ? 1u : 0u))
 			return; /* only a FIN is outstanding */
 		/*

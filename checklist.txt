@@ -190,13 +190,13 @@ libresock 0.06 checklist
 ========================
 
 Step 1: Remember path MTUs
-  [ ] 16-entry cache in ls_netif, keyed by destination address, that
+  [x] 16-entry cache in ls_netif, keyed by destination address, that
       replaces the oldest entry when full
-  [ ] A valid ICMP "fragmentation needed" updates it
-  [ ] New connections, outgoing and accepted, start at the smaller of
+  [x] A valid ICMP "fragmentation needed" updates it
+  [x] New connections, outgoing and accepted, start at the smaller of
       the peer's MSS and the cached value
-  [ ] Each connection keeps the peer's MSS as the ceiling for probing
-  [ ] Unit tests: reuse and replacement
+  [x] Each connection keeps the peer's MSS as the ceiling for probing
+  [x] Unit tests: reuse and replacement
 
 Step 2: Probe for a larger MTU (simplified RFC 4821)
   [ ] Start 10 minutes after the last reduction (RFC 1191)

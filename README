@@ -30,8 +30,8 @@ Limitations
   - TCP does not support simultaneous open.
   - Path MTU discovery (RFC 1191) is for TCP only and relies on ICMP:
     if a firewall drops those messages, large segments stall.  The MSS
-    never goes below 536 and is not raised again, and nothing is
-    remembered between connections.
+    never goes below 536 and is not raised again.  A lowered MSS is
+    remembered for the last 16 such destinations.
   - Congestion control is RFC 5681 with NewReno and limited transmit.
     There is no window scaling.  The retransmission timeout follows
     RFC 6298, but with a 200 ms floor.
