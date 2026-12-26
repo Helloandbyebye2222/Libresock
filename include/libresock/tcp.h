@@ -152,6 +152,7 @@ struct ls_tcp_conn {
 	unsigned int snd_wnd;	   /* the peer's window */
 	unsigned int max_wnd;	   /* the largest it has offered */
 	int fin_pending, fin_sent, dupacks;
+	int active; /* opened by ls_tcp_connect, not a listener */
 	/* Window scaling: the peer's shift applies only if wscale_ok. */
 	int wscale_ok;
 	unsigned int snd_shift;

@@ -357,21 +357,21 @@ Step 2: Outgoing fragmentation for ICMP and UDP
   [x] Done when: "ping -s 4000 10.0.0.2" gets replies
 
 Step 3: TCP simultaneous open
-  [ ] A SYN in SYN-SENT moves to SYN-RCVD and sends SYN-ACK
-  [ ] Accept the peer's SYN-ACK in SYN-RCVD
-  [ ] Report CONNECTED, refusal and timeout for these connections
-  [ ] ls_tcp_close works on them in SYN-RCVD
-  [ ] Unit tests: crossed SYNs, lost SYN-ACKs, reset and close
+  [x] A SYN in SYN-SENT moves to SYN-RCVD and sends SYN-ACK
+  [x] Accept the peer's SYN-ACK in SYN-RCVD
+  [x] Report CONNECTED, refusal and timeout for these connections
+  [x] ls_tcp_close works on them in SYN-RCVD
+  [x] Unit tests: crossed SYNs, lost SYN-ACKs, reset and close
 
 Step 4: Fuzzing
-  [ ] fuzz/fuzz_reasm.c, run by make fuzz (in GitHub Actions)
+  [x] fuzz/fuzz_reasm.c, run by make fuzz (in GitHub Actions)
 
 Release 0.09
-  [ ] All tests pass with gcc and clang
-  [ ] Run the tests under AddressSanitizer
-  [ ] make format-check passes
-  [ ] Update README
-  [ ] Tag version 0.09
+  [x] All tests pass with gcc and clang
+  [x] Run the tests under AddressSanitizer
+  [x] make format-check passes
+  [x] Update README
+  [x] Tag version 0.09
 
 Not in 0.09
   IPv6, DNS over TCP, UDP path MTU

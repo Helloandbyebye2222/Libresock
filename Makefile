@@ -39,7 +39,8 @@ $(DAEMON): apps/libresockd.o $(LIB)
 TESTS    = tests/test_dump tests/test_arp tests/test_ip tests/test_udp tests/test_tcp \
 	  tests/test_siphash tests/test_dns \
 	  tests/test_resolver tests/test_dhcp \
-	  tests/test_dhcp_client tests/test_sack tests/test_reasm
+	  tests/test_dhcp_client tests/test_sack tests/test_reasm \
+	  tests/test_simopen
 TESTOBJS = $(TESTS:=.o)
 
 $(TESTS): %: %.o $(LIB)
@@ -60,6 +61,7 @@ check: $(TESTS)
 	./tests/test_dhcp_client
 	./tests/test_sack
 	./tests/test_reasm
+	./tests/test_simopen
 
 # libFuzzer targets, built from the sources so that all of it is
 # instrumented.
@@ -71,20 +73,24 @@ FUZZ_TIME   = 30
 # Two connections, to clear less for each input, and small buffers, so
 # that they wrap.
 FUZZ_DEFS   = -DLS_TCP_CONNS=2 -DLS_TCP_WINDOW=4096 -DLS_TCP_SNDBUF=4096
-FUZZERS     = fuzz/fuzz_ether fuzz/fuzz_dns fuzz/fuzz_dhcp
+FUZZERS     = fuzz/fuzz_ether fuzz/fuzz_dns fuzz/fuzz_dhcp \
+	      fuzz/fuzz_reasm
 LIBSRCS     = $(LIBOBJS:.o=.c)
 
 $(FUZZERS): %: %.c $(LIBSRCS) $(HEADERS)
 	$(FUZZ_CC) $(FUZZ_CFLAGS) $(FUZZ_DEFS) $(CPPFLAGS) -Isrc -o $@ $< $(LIBSRCS)
 
 fuzz: $(FUZZERS)
-	mkdir -p fuzz/corpus_ether fuzz/corpus_dns fuzz/corpus_dhcp
+	mkdir -p fuzz/corpus_ether fuzz/corpus_dns fuzz/corpus_dhcp \
+		fuzz/corpus_reasm
 	./fuzz/fuzz_ether -max_len=4096 -max_total_time=$(FUZZ_TIME) \
 		-artifact_prefix=fuzz/ fuzz/corpus_ether fuzz/seeds_ether
 	./fuzz/fuzz_dns -max_len=512 -max_total_time=$(FUZZ_TIME) \
 		-artifact_prefix=fuzz/ fuzz/corpus_dns
 	./fuzz/fuzz_dhcp -max_len=576 -max_total_time=$(FUZZ_TIME) \
 		-artifact_prefix=fuzz/ fuzz/corpus_dhcp
+	./fuzz/fuzz_reasm -max_len=4096 -max_total_time=$(FUZZ_TIME) \
+		-artifact_prefix=fuzz/ fuzz/corpus_reasm
 
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_SRCS)

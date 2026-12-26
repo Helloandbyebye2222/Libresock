@@ -23,7 +23,7 @@ static void report_closed(struct ls_netif *nif, struct ls_tcp_conn *c,
 
 void ls_tcp_destroy(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
-	if (c->state == LS_TCP_SYN_RCVD)
+	if (c->state == LS_TCP_SYN_RCVD && !c->active)
 		c->handler = NULL; /* the application never saw it */
 	report_closed(nif, c, now);
 	c->state = LS_TCP_FREE;
@@ -120,7 +120,9 @@ void ls_tcp_ring_get(const unsigned char *ring, size_t size, size_t head,
 
 void ls_tcp_close(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
-	if (c->state == LS_TCP_SYN_SENT) {
+	/* Also after a simultaneous open, before it completes. */
+	if (c->state == LS_TCP_SYN_SENT ||
+	    (c->state == LS_TCP_SYN_RCVD && c->active)) {
 		ls_tcp_destroy(nif, c, now);
 		return;
 	}
@@ -252,6 +254,7 @@ struct ls_tcp_conn *ls_tcp_connect(struct ls_netif *nif,
 
 	memset(c, 0, sizeof(*c));
 	c->state = LS_TCP_SYN_SENT;
+	c->active = 1;
 	memcpy(c->ip, ip, 4);
 	c->port = port;
 	c->local_port = lport;

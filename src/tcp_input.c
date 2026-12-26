@@ -136,6 +136,32 @@ static int sack_input(struct ls_tcp_conn *c, const unsigned char *seg,
 }
 
 /* The answer to our SYN. */
+/* Both SYNs are acknowledged.  window is in bytes. */
+static void established(struct ls_tcp_conn *c, uint32_t seq, uint32_t ack,
+			unsigned int window, ls_time_t now)
+{
+	c->state = LS_TCP_ESTABLISHED;
+	c->snd_una = ack;
+	c->snd_wnd = window;
+	c->max_wnd = window;
+	c->snd_wl1 = seq;
+	c->snd_wl2 = ack;
+	c->retries = 0;
+	ls_tcp_cc_init(c);
+	ls_tcp_rtt_end(c, now);
+}
+
+/* The peer's SYN-ACK: we are connected, and it needs our ACK. */
+static void connected(struct ls_netif *nif, struct ls_tcp_conn *c,
+		      const unsigned char *seg, ls_time_t now)
+{
+	/* The window on a SYN is never scaled. */
+	established(c, get32(seg + 4), get32(seg + 8), get16(seg + 14), now);
+	ls_tcp_send_ack(nif, c, now);
+	c->handler(nif, c, LS_TCP_CONNECTED, now, c->ctx);
+	ls_tcp_output(nif, c, now);
+}
+
 static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
 			   const unsigned char *seg, size_t hlen, ls_time_t now)
 {
@@ -156,25 +182,20 @@ static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
 		}
 		return;
 	}
-	/* Simultaneous open (a SYN without ACK) is not supported. */
-	if ((flags & (SYN | ACK)) != (SYN | ACK))
+	if (!(flags & SYN) || (!(flags & ACK) && (flags & FIN)))
 		return;
 
-	c->state = LS_TCP_ESTABLISHED;
 	c->rcv_nxt = seq + 1; /* data on a SYN is sent again */
 	syn_options(c, seg, hlen);
 	ls_tcp_pmtu_start(nif, c, now);
-	c->snd_una = ack;
-	c->snd_wnd = get16(seg + 14);
-	c->max_wnd = c->snd_wnd;
-	c->snd_wl1 = seq;
-	c->snd_wl2 = ack;
-	c->retries = 0;
-	ls_tcp_cc_init(c);
-	ls_tcp_rtt_end(c, now);
-	ls_tcp_send_ack(nif, c, now);
-	c->handler(nif, c, LS_TCP_CONNECTED, now, c->ctx);
-	ls_tcp_output(nif, c, now);
+	if (flags & ACK) {
+		connected(nif, c, seg, now);
+		return;
+	}
+	/* Both ends sent a SYN (RFC 9293 section 3.5). */
+	c->state = LS_TCP_SYN_RCVD;
+	c->rtt_timing = 0; /* our sequence number is sent again */
+	ls_tcp_send_synack(nif, c, now);
 }
 
 /* A segment that belongs to no connection. */
@@ -277,6 +298,21 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 		return;
 	}
 
+	/*
+	 * After a simultaneous open the peer's SYN-ACK starts before the
+	 * window, so it is checked here.
+	 */
+	if (c->state == LS_TCP_SYN_RCVD && c->active &&
+	    (flags & (SYN | ACK | RST)) == (SYN | ACK) &&
+	    seq + 1 == c->rcv_nxt) {
+		if (get32(seg + 8) != c->snd_nxt)
+			ls_tcp_send_rst(nif, src, dport, sport, get32(seg + 8),
+					0, RST, now);
+		else
+			connected(nif, c, seg, now);
+		return;
+	}
+
 	/* Does any part of the segment fall in our receive window? */
 	space = LS_TCP_WINDOW - c->rcv_len;
 	edge = c->rcv_nxt + (uint32_t)space;
@@ -296,7 +332,9 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 	/* RFC 5961: only an exact RST or a fresh ACK is trusted. */
 	if (flags & RST) {
 		if (seq == c->rcv_nxt) {
-			c->error = LS_TCP_RESET;
+			c->error = c->state == LS_TCP_SYN_RCVD && c->active
+					   ? LS_TCP_REFUSED
+					   : LS_TCP_RESET;
 			ls_tcp_destroy(nif, c, now);
 		} else {
 			ls_tcp_send_ack(nif, c, now);
@@ -318,16 +356,9 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 					now);
 			return;
 		}
-		c->state = LS_TCP_ESTABLISHED;
-		c->snd_una = ack;
-		c->snd_wnd = (unsigned int)window;
-		c->max_wnd = (unsigned int)window;
-		c->snd_wl1 = seq;
-		c->snd_wl2 = ack;
-		c->retries = 0;
-		ls_tcp_cc_init(c);
-		ls_tcp_rtt_end(c, now);
-		c->handler(nif, c, LS_TCP_ACCEPT, now, c->ctx);
+		established(c, seq, ack, (unsigned int)window, now);
+		c->handler(nif, c, c->active ? LS_TCP_CONNECTED : LS_TCP_ACCEPT,
+			   now, c->ctx);
 	} else {
 		/*
 		 * RFC 5961 section 5: an ACK for data not yet sent, or
