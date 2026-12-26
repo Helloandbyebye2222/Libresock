@@ -289,3 +289,42 @@ Release 0.07
 Not in 0.07
   IPv6, IP fragmentation, window scaling, SACK, ARP pending queue,
   UDP path MTU
+
+
+libresock 0.08 checklist
+========================
+
+Each finished step is ticked here, then committed and pushed.
+
+Step 1: ARP pending queue
+  [ ] Hold a few packets per unresolved next hop and send them when the
+      reply arrives
+  [ ] Give up on held packets after a timeout
+  [ ] Ask again for an entry in use before it expires
+  [ ] Unit tests
+
+Step 2: Selective acknowledgement (RFC 2018)
+  [ ] Parse TCP options with strict bounds checks and negotiate
+      SACK-permitted on the SYN
+  [ ] Send SACK blocks for out-of-order data
+  [ ] Keep a sender scoreboard and resend only the holes (simplified
+      RFC 6675)
+  [ ] Unit tests and fuzz seeds
+  [ ] Done when: the tests pass and echo survives simulated loss
+
+Step 3: Window scaling (RFC 7323)
+  [ ] Ring buffers for sending and receiving
+  [ ] Negotiate the window scale option
+  [ ] Compile-time buffer size, 64 KB by default
+  [ ] Unit tests
+  [ ] Done when: a large transfer over a slow path is faster
+
+Release 0.08
+  [ ] All tests pass with gcc and clang
+  [ ] Run the tests under AddressSanitizer
+  [ ] make format-check passes
+  [ ] Update README
+  [ ] Tag version 0.08
+
+Not in 0.08
+  IPv6, IP fragmentation, DNS over TCP, UDP path MTU
