@@ -9,14 +9,23 @@
 /* b must be 1 to 63: a shift by 64 would be undefined. */
 #define ROTL(x, b) (((x) << (b)) | ((x) >> (64 - (b))))
 
-#define ROUND(v) do {							\
-	v[0] += v[1]; v[1] = ROTL(v[1], 13); v[1] ^= v[0];		\
-	v[0] = ROTL(v[0], 32);						\
-	v[2] += v[3]; v[3] = ROTL(v[3], 16); v[3] ^= v[2];		\
-	v[0] += v[3]; v[3] = ROTL(v[3], 21); v[3] ^= v[0];		\
-	v[2] += v[1]; v[1] = ROTL(v[1], 17); v[1] ^= v[2];		\
-	v[2] = ROTL(v[2], 32);						\
-} while (0)
+#define ROUND(v)                                                               \
+	do {                                                                   \
+		v[0] += v[1];                                                  \
+		v[1] = ROTL(v[1], 13);                                         \
+		v[1] ^= v[0];                                                  \
+		v[0] = ROTL(v[0], 32);                                         \
+		v[2] += v[3];                                                  \
+		v[3] = ROTL(v[3], 16);                                         \
+		v[3] ^= v[2];                                                  \
+		v[0] += v[3];                                                  \
+		v[3] = ROTL(v[3], 21);                                         \
+		v[3] ^= v[0];                                                  \
+		v[2] += v[1];                                                  \
+		v[1] = ROTL(v[1], 17);                                         \
+		v[1] ^= v[2];                                                  \
+		v[2] = ROTL(v[2], 32);                                         \
+	} while (0)
 
 /* Read n (at most 8) bytes as a little-endian number. */
 static uint64_t load_le(const unsigned char *p, size_t n)

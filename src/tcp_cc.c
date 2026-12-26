@@ -63,7 +63,7 @@ int ls_tcp_cc_ack(struct ls_tcp_conn *c, unsigned int acked)
 		if (SEQ_GT(c->snd_una, c->recover))
 			c->recover = c->snd_una;
 	} else if (SEQ_LT(c->snd_una, c->recover)) {
-		again = 1;	/* partial ACK: the next one is lost too */
+		again = 1; /* partial ACK: the next one is lost too */
 		if (c->recovery == LS_TCP_REC_FAST) {
 			/* Deflate by what left the network. */
 			c->cwnd = c->cwnd > acked ? c->cwnd - acked : 0;
@@ -79,9 +79,9 @@ int ls_tcp_cc_ack(struct ls_tcp_conn *c, unsigned int acked)
 		c->recovery = LS_TCP_REC_NONE;
 	}
 
-	if (c->cwnd < c->ssthresh) {	/* slow start */
+	if (c->cwnd < c->ssthresh) { /* slow start */
 		add = acked < c->mss ? acked : c->mss;
-	} else {			/* congestion avoidance */
+	} else { /* congestion avoidance */
 		add = c->mss * c->mss / c->cwnd;
 		if (add == 0)
 			add = 1;

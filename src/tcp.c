@@ -23,7 +23,7 @@ static void report_closed(struct ls_netif *nif, struct ls_tcp_conn *c,
 void ls_tcp_destroy(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
 	if (c->state == LS_TCP_SYN_RCVD)
-		c->handler = NULL;	/* the application never saw it */
+		c->handler = NULL; /* the application never saw it */
 	report_closed(nif, c, now);
 	c->state = LS_TCP_FREE;
 }
@@ -36,8 +36,7 @@ void ls_tcp_enter_time_wait(struct ls_netif *nif, struct ls_tcp_conn *c,
 	report_closed(nif, c, now);
 }
 
-struct ls_tcp_listener *ls_tcp_listener(struct ls_netif *nif,
-					unsigned int port)
+struct ls_tcp_listener *ls_tcp_listener(struct ls_netif *nif, unsigned int port)
 {
 	int i;
 
@@ -89,8 +88,7 @@ int ls_tcp_listen(struct ls_netif *nif, unsigned int port,
 	struct ls_tcp_listener *l;
 
 	if (!nif->tcp_has_secret || port == 0 || port > 0xffff ||
-	    handler == NULL ||
-	    ls_tcp_listener(nif, port))
+	    handler == NULL || ls_tcp_listener(nif, port))
 		return -1;
 	l = ls_tcp_listener(nif, 0);
 	if (l == NULL)
@@ -113,7 +111,7 @@ void ls_tcp_close(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 		c->state = LS_TCP_LAST_ACK;
 	else
 		return;
-	c->ooo_count = 0;	/* nobody will read it */
+	c->ooo_count = 0; /* nobody will read it */
 	c->fin_pending = 1;
 	ls_tcp_output(nif, c, now);
 }
@@ -135,7 +133,7 @@ size_t ls_tcp_send(struct ls_netif *nif, struct ls_tcp_conn *c,
 	if (len == 0)
 		return 0;
 	if (c->snd_len == 0 && c->snd_una == c->snd_nxt) {
-		c->timer = now;		/* for a window probe */
+		c->timer = now; /* for a window probe */
 		c->retries = 0;
 	}
 	memcpy(c->sndbuf + c->snd_len, data, len);
@@ -224,8 +222,8 @@ struct ls_tcp_conn *ls_tcp_connect(struct ls_netif *nif,
 	unsigned int lport;
 
 	if (!nif->tcp_has_secret || port == 0 || port > 0xffff ||
-	    handler == NULL || ip[0] == 0 ||
-	    ip[0] == 127 || ip[0] >= 224 || memcmp(ip, nif->ip, 4) == 0)
+	    handler == NULL || ip[0] == 0 || ip[0] == 127 || ip[0] >= 224 ||
+	    memcmp(ip, nif->ip, 4) == 0)
 		return NULL;
 	c = ls_tcp_new_conn(nif);
 	if (c == NULL)
@@ -274,7 +272,8 @@ void ls_tcp_tick(struct ls_netif *nif, ls_time_t now)
 			continue;
 		}
 		c->retries++;
-		c->rto = c->rto * 2 < LS_TCP_MAX_RTO ? c->rto * 2 : LS_TCP_MAX_RTO;
+		c->rto = c->rto * 2 < LS_TCP_MAX_RTO ? c->rto * 2
+						     : LS_TCP_MAX_RTO;
 		/* An unanswered window probe is not a sign of congestion. */
 		if (c->state != LS_TCP_SYN_SENT &&
 		    c->state != LS_TCP_SYN_RCVD && c->snd_wnd != 0 &&
@@ -304,8 +303,8 @@ void ls_tcp_frag_needed(struct ls_netif *nif, const unsigned char *quote,
 	if (len < LS_IP_HDR_LEN || (quote[0] >> 4) != 4)
 		return;
 	hlen = (size_t)(quote[0] & 0x0f) * 4;
-	if (hlen < LS_IP_HDR_LEN || len < hlen + 8 ||
-	    quote[9] != LS_IP_P_TCP || memcmp(quote + 12, nif->ip, 4) != 0)
+	if (hlen < LS_IP_HDR_LEN || len < hlen + 8 || quote[9] != LS_IP_P_TCP ||
+	    memcmp(quote + 12, nif->ip, 4) != 0)
 		return;
 	t = quote + hlen;
 	lport = ((unsigned int)t[0] << 8) | t[1];
@@ -313,17 +312,17 @@ void ls_tcp_frag_needed(struct ls_netif *nif, const unsigned char *quote,
 	seq = ((uint32_t)t[4] << 24) | ((uint32_t)t[5] << 16) |
 	      ((uint32_t)t[6] << 8) | t[7];
 
-	mss = mtu > LS_IP_HDR_LEN + LS_TCP_HDR_LEN + MIN_PMTU_MSS ?
-	      mtu - LS_IP_HDR_LEN - LS_TCP_HDR_LEN : MIN_PMTU_MSS;
+	mss = mtu > LS_IP_HDR_LEN + LS_TCP_HDR_LEN + MIN_PMTU_MSS
+		      ? mtu - LS_IP_HDR_LEN - LS_TCP_HDR_LEN
+		      : MIN_PMTU_MSS;
 
 	for (i = 0; i < LS_TCP_CONNS; i++) {
 		struct ls_tcp_conn *c = &nif->tcp[i];
 
 		if (c->state == LS_TCP_FREE || c->state == LS_TCP_TIME_WAIT ||
 		    c->state == LS_TCP_SYN_SENT ||
-		    c->state == LS_TCP_SYN_RCVD ||
-		    c->local_port != lport || c->port != rport ||
-		    memcmp(c->ip, quote + 16, 4) != 0)
+		    c->state == LS_TCP_SYN_RCVD || c->local_port != lport ||
+		    c->port != rport || memcmp(c->ip, quote + 16, 4) != 0)
 			continue;
 		if (SEQ_LT(seq, c->snd_una) || !SEQ_LT(seq, c->snd_nxt))
 			return;
@@ -332,14 +331,14 @@ void ls_tcp_frag_needed(struct ls_netif *nif, const unsigned char *quote,
 			return;
 		c->mss = mss;
 		if (c->snd_nxt - c->snd_una == (c->fin_sent ? 1u : 0u))
-			return;		/* only a FIN is outstanding */
+			return; /* only a FIN is outstanding */
 		/*
 		 * Everything in flight was too big.  Recover as after a
 		 * timeout, one segment per partial ACK, but this is not
 		 * congestion: keep the window.
 		 */
 		if (c->recovery == LS_TCP_REC_FAST)
-			c->cwnd = c->ssthresh;	/* undo the inflation */
+			c->cwnd = c->ssthresh; /* undo the inflation */
 		c->recovery = LS_TCP_REC_TIMEOUT;
 		c->recover = c->snd_nxt;
 		c->dupacks = 0;

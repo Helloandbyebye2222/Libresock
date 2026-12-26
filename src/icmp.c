@@ -11,11 +11,11 @@
 #include "libresock/icmp.h"
 #include "libresock/ip.h"
 
-#define ICMP_ECHO_REPLY   0
+#define ICMP_ECHO_REPLY	  0
 #define ICMP_UNREACHABLE  3
-#define ICMP_FRAG_NEEDED  4	/* code, RFC 1191 */
+#define ICMP_FRAG_NEEDED  4 /* code, RFC 1191 */
 #define ICMP_ECHO_REQUEST 8
-#define ICMP_HDR_LEN      8
+#define ICMP_HDR_LEN	  8
 
 void ls_icmp_input(struct ls_netif *nif, const unsigned char *src,
 		   const unsigned char *msg, size_t len, ls_time_t now)
@@ -65,12 +65,12 @@ void ls_icmp_port_unreachable(struct ls_netif *nif, const unsigned char *orig,
 	nif->icmp_count++;
 
 	memset(msg, 0, ICMP_HDR_LEN);
-	msg[0] = 3;		/* destination unreachable */
-	msg[1] = 3;		/* port */
+	msg[0] = 3; /* destination unreachable */
+	msg[1] = 3; /* port */
 	memcpy(msg + ICMP_HDR_LEN, orig, quote);
 	sum = ls_checksum(msg, ICMP_HDR_LEN + quote);
 	msg[2] = (unsigned char)(sum >> 8);
 	msg[3] = (unsigned char)(sum & 0xff);
-	ls_ip_output(nif, orig + 12, LS_IP_P_ICMP, msg,
-		     ICMP_HDR_LEN + quote, now);
+	ls_ip_output(nif, orig + 12, LS_IP_P_ICMP, msg, ICMP_HDR_LEN + quote,
+		     now);
 }

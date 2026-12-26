@@ -10,10 +10,10 @@
 #include <stddef.h>
 #include "libresock/time.h"
 
-#define LS_IP_P_UDP     17
-#define LS_UDP_HDR_LEN  8
-#define LS_UDP_MAX_DATA 1472	/* no fragmentation yet */
-#define LS_UDP_PORTS    16
+#define LS_IP_P_UDP	17
+#define LS_UDP_HDR_LEN	8
+#define LS_UDP_MAX_DATA 1472 /* no fragmentation yet */
+#define LS_UDP_PORTS	16
 
 struct ls_netif;
 
@@ -31,14 +31,14 @@ typedef void (*ls_udp_handler)(struct ls_netif *nif,
 			       ls_time_t now, void *ctx);
 
 struct ls_udp_port {
-	unsigned int port;		/* 0 means the slot is free */
+	unsigned int port; /* 0 means the slot is free */
 	ls_udp_handler handler;
 	void *ctx;
 };
 
 /* Returns 0, or -1 if the port is invalid or taken, or the table full. */
-int ls_udp_bind(struct ls_netif *nif, unsigned int port,
-		ls_udp_handler handler, void *ctx);
+int ls_udp_bind(struct ls_netif *nif, unsigned int port, ls_udp_handler handler,
+		void *ctx);
 
 void ls_udp_unbind(struct ls_netif *nif, unsigned int port);
 
@@ -52,6 +52,6 @@ int ls_udp_send(struct ls_netif *nif, const unsigned char *dst,
  * if it was valid but nothing is bound to its port, otherwise 0.
  */
 int ls_udp_input(struct ls_netif *nif, const unsigned char *src,
-		  const unsigned char *seg, size_t len, ls_time_t now);
+		 const unsigned char *seg, size_t len, ls_time_t now);
 
 #endif

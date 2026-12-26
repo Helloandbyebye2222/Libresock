@@ -55,9 +55,8 @@ int ls_netif_set_route(struct ls_netif *nif, const unsigned char *netmask,
 void ls_ether_input(struct ls_netif *nif, const unsigned char *frame,
 		    size_t len, ls_time_t now)
 {
-	static const unsigned char bcast[LS_ETH_ALEN] = {
-		0xff, 0xff, 0xff, 0xff, 0xff, 0xff
-	};
+	static const unsigned char bcast[LS_ETH_ALEN] = { 0xff, 0xff, 0xff,
+							  0xff, 0xff, 0xff };
 	unsigned int type;
 
 	if (len < LS_ETH_HDR_LEN)
@@ -68,16 +67,15 @@ void ls_ether_input(struct ls_netif *nif, const unsigned char *frame,
 
 	type = ((unsigned int)frame[12] << 8) | frame[13];
 	if (type == LS_ETH_P_ARP)
-		ls_arp_input(nif, frame + LS_ETH_HDR_LEN,
-			     len - LS_ETH_HDR_LEN, now);
+		ls_arp_input(nif, frame + LS_ETH_HDR_LEN, len - LS_ETH_HDR_LEN,
+			     now);
 	else if (type == LS_ETH_P_IP)
-		ls_ip_input(nif, frame + LS_ETH_HDR_LEN,
-			    len - LS_ETH_HDR_LEN, now);
+		ls_ip_input(nif, frame + LS_ETH_HDR_LEN, len - LS_ETH_HDR_LEN,
+			    now);
 }
 
 int ls_ether_output(struct ls_netif *nif, const unsigned char *dst,
-		    unsigned int type, const unsigned char *payload,
-		    size_t len)
+		    unsigned int type, const unsigned char *payload, size_t len)
 {
 	unsigned char frame[LS_ETH_HDR_LEN + LS_ETH_MTU];
 	size_t total;

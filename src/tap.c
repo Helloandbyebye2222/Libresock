@@ -31,7 +31,7 @@ int ls_tap_open(const char *name)
 		return -1;
 
 	memset(&ifr, 0, sizeof(ifr));
-	ifr.ifr_flags = IFF_TAP | IFF_NO_PI;	/* raw Ethernet frames */
+	ifr.ifr_flags = IFF_TAP | IFF_NO_PI; /* raw Ethernet frames */
 	strcpy(ifr.ifr_name, name);
 
 	if (ioctl(fd, TUNSETIFF, &ifr) < 0) {

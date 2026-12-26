@@ -10,14 +10,14 @@
 #include <stddef.h>
 #include "libresock/time.h"
 
-#define LS_IP_HDR_LEN  20
-#define LS_IP_P_ICMP   1
+#define LS_IP_HDR_LEN 20
+#define LS_IP_P_ICMP  1
 
 struct ls_netif;
 
 /* Handle an IPv4 packet (the Ethernet payload). */
-void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt,
-		 size_t len, ls_time_t now);
+void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
+		 ls_time_t now);
 
 /*
  * The address whose MAC a packet for dst is sent to: dst itself if it is
@@ -32,7 +32,7 @@ const unsigned char *ls_ip_next_hop(const struct ls_netif *nif,
  * request is sent, the packet is dropped and -1 is returned.
  */
 int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
-		 unsigned int proto, const unsigned char *payload,
-		 size_t len, ls_time_t now);
+		 unsigned int proto, const unsigned char *payload, size_t len,
+		 ls_time_t now);
 
 #endif

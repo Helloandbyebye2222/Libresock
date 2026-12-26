@@ -8,10 +8,10 @@
 
 #include "libresock/dns.h"
 
-#define HDR_LEN   12
-#define TYPE_A    1
+#define HDR_LEN	   12
+#define TYPE_A	   1
 #define TYPE_CNAME 5
-#define CLASS_IN  1
+#define CLASS_IN   1
 
 static unsigned int get16(const unsigned char *p)
 {
@@ -49,8 +49,8 @@ int ls_dns_build_query(unsigned char *buf, size_t size, unsigned int id,
 	memset(buf, 0, HDR_LEN);
 	buf[0] = (unsigned char)(id >> 8);
 	buf[1] = (unsigned char)(id & 0xff);
-	buf[2] = 0x01;		/* recursion desired */
-	buf[5] = 1;		/* one question */
+	buf[2] = 0x01; /* recursion desired */
+	buf[5] = 1;    /* one question */
 
 	for (i = 0; i <= len; i++) {
 		if (i < len && name[i] != '.')
@@ -163,7 +163,7 @@ enum ls_dns_status ls_dns_parse_reply(const unsigned char *msg, size_t len,
 		    (type != TYPE_A && type != TYPE_CNAME))
 			continue;
 		if (ttl > 0x7fffffffu)
-			ttl = 0;	/* RFC 2181 section 8 */
+			ttl = 0; /* RFC 2181 section 8 */
 		if (ttl < lowest)
 			lowest = ttl;
 		if (type == TYPE_A) {

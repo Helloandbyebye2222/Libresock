@@ -34,15 +34,14 @@ static int check(const unsigned char *frame, size_t len, const char *want)
 
 int main(void)
 {
-	static const unsigned char arp[14] = {
-		0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-		0x02, 0x00, 0x00, 0x00, 0x00, 0x01,
-		0x08, 0x06
-	};
+	static const unsigned char arp[14] = { 0xff, 0xff, 0xff, 0xff, 0xff,
+					       0xff, 0x02, 0x00, 0x00, 0x00,
+					       0x00, 0x01, 0x08, 0x06 };
 	int bad = 0;
 
-	bad += check(arp, sizeof(arp),
-		     "02:00:00:00:00:01 -> ff:ff:ff:ff:ff:ff type 0x0806 (ARP)");
+	bad += check(
+		arp, sizeof(arp),
+		"02:00:00:00:00:01 -> ff:ff:ff:ff:ff:ff type 0x0806 (ARP)");
 	bad += check(arp, 13, "short frame, 13 bytes");
 
 	printf("%s\n", bad ? "tests failed" : "all tests passed");

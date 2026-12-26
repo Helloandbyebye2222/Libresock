@@ -10,9 +10,9 @@
 #include <stddef.h>
 #include "libresock/time.h"
 
-#define LS_ARP_LEN         28
-#define LS_ARP_CACHE_SIZE  32
-#define LS_ARP_TTL         300000	/* milliseconds */
+#define LS_ARP_LEN	  28
+#define LS_ARP_CACHE_SIZE 32
+#define LS_ARP_TTL	  300000 /* milliseconds */
 
 struct ls_arp_entry {
 	int used;
@@ -28,8 +28,8 @@ struct ls_arp_cache {
 struct ls_netif;
 
 /* Handle an ARP packet (the Ethernet payload). */
-void ls_arp_input(struct ls_netif *nif, const unsigned char *pkt,
-		  size_t len, ls_time_t now);
+void ls_arp_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
+		  ls_time_t now);
 
 /* Broadcast a request for the MAC address of ip. */
 void ls_arp_request(struct ls_netif *nif, const unsigned char *ip);

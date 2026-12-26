@@ -11,8 +11,13 @@
 #include "libresock/dns.h"
 #include "libresock/ether.h"
 
-#define CHECK(x) do { if (!(x)) { \
-	fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); bad++; } } while (0)
+#define CHECK(x)                                                               \
+	do {                                                                   \
+		if (!(x)) {                                                    \
+			fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x);   \
+			bad++;                                                 \
+		}                                                              \
+	} while (0)
 
 static const unsigned char our_mac[6] = { 2, 0, 0, 0, 0, 2 };
 static const unsigned char our_ip[4] = { 10, 0, 0, 2 };
@@ -22,19 +27,19 @@ static const unsigned char secret[16] = "0123456789abcde";
 static struct ls_netif nif;
 static struct ls_dns dns;
 static int bad, queries, loss, results;
-static unsigned char query[600];	/* last DNS message sent */
+static unsigned char query[600]; /* last DNS message sent */
 static size_t query_len;
 static unsigned int query_port;
 static enum ls_dns_status last;
 static unsigned char last_ip[4];
 static char last_name[LS_DNS_MAX_NAME + 1];
-static const char *chain;		/* looked up from the callback */
+static const char *chain; /* looked up from the callback */
 
 static int fake_xmit(void *ctx, const unsigned char *f, size_t len)
 {
 	(void)ctx;
 	if (f[12] != 8 || f[13] != 0 || len < 42)
-		return 0;	/* ARP */
+		return 0; /* ARP */
 	queries++;
 	query_port = ((unsigned int)f[34] << 8) | f[35];
 	query_len = (((size_t)f[38] << 8) | f[39]) - 8;
@@ -47,7 +52,8 @@ static void done(struct ls_netif *n, const char *name, enum ls_dns_status s,
 {
 	const char *next = chain;
 
-	(void)n; (void)ctx;
+	(void)n;
+	(void)ctx;
 	results++;
 	last = s;
 	strcpy(last_name, name);
@@ -61,8 +67,8 @@ static void done(struct ls_netif *n, const char *name, enum ls_dns_status s,
 
 static void arp_reply(ls_time_t now)
 {
-	unsigned char f[60] = { 2, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 1, 8, 6,
-				0, 1, 8, 0, 6, 4, 0, 2, 2, 0, 0, 0, 0, 1,
+	unsigned char f[60] = { 2,  0, 0, 0, 0, 2, 2, 0, 0, 0, 0,  1, 8, 6,
+				0,  1, 8, 0, 6, 4, 0, 2, 2, 0, 0,  0, 0, 1,
 				10, 0, 0, 1, 2, 0, 0, 0, 0, 2, 10, 0, 0, 2 };
 
 	ls_ether_input(&nif, f, sizeof(f), now);
@@ -91,8 +97,8 @@ static void answer(const unsigned char *src, unsigned int sport,
 	m[2] = 0x81;
 	m[3] = (unsigned char)(0x80 | rcode);
 	if (rcode == 0) {
-		unsigned char rr[16] = { 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 0,
-					 0, 4, 1, 2, 3, 0 };
+		unsigned char rr[16] = { 0xc0, 12, 0, 1, 0, 1, 0, 0,
+					 0,    0,  0, 4, 1, 2, 3, 0 };
 
 		rr[8] = (unsigned char)(ttl >> 8);
 		rr[9] = (unsigned char)ttl;
@@ -119,7 +125,7 @@ static void ok(int ttl, int n, ls_time_t now)
 static void test_arp_delay(void)
 {
 	setup();
-	nif.arp.entry[0].used = 0;	/* forget the server's MAC */
+	nif.arp.entry[0].used = 0; /* forget the server's MAC */
 	CHECK(ls_dns_resolve(&dns, "A.io.", done, NULL, 0) == 0);
 	ls_dns_tick(&dns, 100);
 	CHECK(queries == 0);
@@ -147,7 +153,7 @@ static void test_retry_and_timeout(void)
 	CHECK(query_port == port && query[1] == id && results == 0);
 	ls_dns_tick(&dns, 7000);
 	CHECK(results == 1 && last == LS_DNS_TIMEOUT);
-	ok(60, 4, 7001);		/* too late */
+	ok(60, 4, 7001); /* too late */
 	CHECK(results == 1);
 }
 
@@ -157,11 +163,11 @@ static void test_forged(void)
 
 	setup();
 	CHECK(ls_dns_resolve(&dns, "a.io", done, NULL, 0) == 0);
-	answer(other, 53, 0, 0, 60, 9, 1);	/* wrong address */
-	answer(server, 54, 0, 0, 60, 9, 1);	/* wrong port */
-	answer(server, 53, 1, 0, 60, 9, 1);	/* wrong ID */
+	answer(other, 53, 0, 0, 60, 9, 1);  /* wrong address */
+	answer(server, 54, 0, 0, 60, 9, 1); /* wrong port */
+	answer(server, 53, 1, 0, 60, 9, 1); /* wrong ID */
 	query[13] = 'b';
-	ok(60, 9, 1);				/* wrong question */
+	ok(60, 9, 1); /* wrong question */
 	query[13] = 'a';
 	CHECK(results == 0);
 	ok(60, 4, 2);
@@ -180,7 +186,7 @@ static void test_errors(void)
 	CHECK(ls_dns_resolve(&dns, "a.io", done, NULL, 2) == 0);
 	answer(server, 53, 0, 2, 0, 0, 3);
 	CHECK(results == 2 && last == LS_DNS_SERVER_FAILURE);
-	CHECK(queries == 2);		/* failures are not cached */
+	CHECK(queries == 2); /* failures are not cached */
 
 	CHECK(ls_dns_resolve(&dns, "a..io", done, NULL, 4) == -1);
 	for (i = 0; i < LS_DNS_QUERIES; i++, name[1]++)
@@ -189,7 +195,7 @@ static void test_errors(void)
 	ls_dns_tick(&dns, 8000);
 	CHECK(results == 2 + LS_DNS_QUERIES);
 	for (i = 0; i < LS_UDP_PORTS; i++)
-		CHECK(nif.udp[i].port == 0);	/* all released */
+		CHECK(nif.udp[i].port == 0); /* all released */
 }
 
 static void lookup(const char *name, int ttl, int n, ls_time_t now)
@@ -210,14 +216,14 @@ static void test_cache(void)
 	lookup("a.io", 60, 4, 0);
 	before = results;
 	CHECK(ls_dns_resolve(&dns, "A.IO.", done, NULL, 1000) == 0);
-	CHECK(results == before && queries == 1);	/* not yet */
+	CHECK(results == before && queries == 1); /* not yet */
 	chain = "a.io";
 	ls_dns_tick(&dns, 1001);
 	CHECK(results == before + 1 && last_ip[3] == 4);
-	ls_dns_tick(&dns, 1002);			/* the chained one */
+	ls_dns_tick(&dns, 1002); /* the chained one */
 	CHECK(results == before + 2 && queries == 1);
-	lookup("a.io", 0, 5, 60000);			/* expired */
-	lookup("a.io", 60, 6, 60001);			/* TTL 0 not kept */
+	lookup("a.io", 0, 5, 60000);  /* expired */
+	lookup("a.io", 60, 6, 60001); /* TTL 0 not kept */
 
 	/* Fill the cache; the entry closest to expiring is replaced. */
 	setup();

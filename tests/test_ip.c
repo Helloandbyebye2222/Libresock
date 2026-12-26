@@ -12,8 +12,13 @@
 #include "libresock/ether.h"
 #include "libresock/ip.h"
 
-#define CHECK(x) do { if (!(x)) { \
-	fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); bad++; } } while (0)
+#define CHECK(x)                                                               \
+	do {                                                                   \
+		if (!(x)) {                                                    \
+			fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x);   \
+			bad++;                                                 \
+		}                                                              \
+	} while (0)
 
 static unsigned char sent[1600];
 static size_t sent_len;
@@ -101,8 +106,8 @@ static void rejects(struct ls_netif *nif, size_t off, unsigned char val,
 		seal(f, 16);
 	feed(nif, f, len);
 	if (sent_count != before)
-		fprintf(stderr, "accepted byte %lu = %u\n",
-			(unsigned long)off, val);
+		fprintf(stderr, "accepted byte %lu = %u\n", (unsigned long)off,
+			val);
 	CHECK(sent_count == before);
 }
 
@@ -115,17 +120,15 @@ static void test_route(void)
 	static const unsigned char bcast[4] = { 10, 0, 0, 255 };
 	static const unsigned char far[4] = { 192, 0, 2, 7 };
 	static const unsigned char reply[42] = {
-		2, 0, 0, 0, 0, 2,  2, 0, 0, 0, 0, 1,  8, 6,
-		0, 1, 8, 0, 6, 4, 0, 2,
-		2, 0, 0, 0, 0, 1,  10, 0, 0, 1,
-		2, 0, 0, 0, 0, 2,  10, 0, 0, 2
+		2, 0, 0, 0, 0, 2, 2, 0,	 0, 0, 0, 1, 8, 6, 0, 1, 8, 0,	6, 4, 0,
+		2, 2, 0, 0, 0, 0, 1, 10, 0, 0, 1, 2, 0, 0, 0, 0, 2, 10, 0, 0, 2
 	};
 	static struct ls_netif nif;
 	unsigned char f[128];
 	size_t len;
 
 	ls_netif_init(&nif, our_mac, our_ip, fake_xmit, NULL);
-	CHECK(ls_ip_next_hop(&nif, far) == far);	/* no netmask yet */
+	CHECK(ls_ip_next_hop(&nif, far) == far); /* no netmask yet */
 	CHECK(ls_netif_set_route(&nif, holes, gw) == -1);
 	CHECK(ls_netif_set_route(&nif, mask, outside) == -1);
 	CHECK(ls_netif_set_route(&nif, mask, our_ip) == -1);
@@ -163,9 +166,8 @@ static void test_route(void)
 
 int main(void)
 {
-	static const unsigned char vec[8] = {
-		0x00, 0x01, 0xf2, 0x03, 0xf4, 0xf5, 0xf6, 0xf7
-	};
+	static const unsigned char vec[8] = { 0x00, 0x01, 0xf2, 0x03,
+					      0xf4, 0xf5, 0xf6, 0xf7 };
 	static struct ls_netif nif;
 	static unsigned char f[1600];
 	size_t len, i;
@@ -181,12 +183,10 @@ int main(void)
 
 	/* The peer answers. */
 	{
-		unsigned char r[42] = {
-			2, 0, 0, 0, 0, 2,  2, 0, 0, 0, 0, 1,  8, 6,
-			0, 1, 8, 0, 6, 4, 0, 2,
-			2, 0, 0, 0, 0, 1,  10, 0, 0, 1,
-			2, 0, 0, 0, 0, 2,  10, 0, 0, 2
-		};
+		unsigned char r[42] = { 2, 0, 0, 0, 0, 2,  2,  0, 0, 0, 0,
+					1, 8, 6, 0, 1, 8,  0,  6, 4, 0, 2,
+					2, 0, 0, 0, 0, 1,  10, 0, 0, 1, 2,
+					0, 0, 0, 0, 2, 10, 0,  0, 2 };
 		feed(&nif, r, sizeof(r));
 	}
 
@@ -195,20 +195,20 @@ int main(void)
 		feed(&nif, f, i);
 	CHECK(sent_count == 0);
 
-	rejects(&nif, 14, 0x65, 1);	/* version */
-	rejects(&nif, 14, 0x44, 0);	/* header too short */
-	rejects(&nif, 14, 0x4f, 0);	/* header longer than packet */
-	rejects(&nif, 17, 19, 1);	/* total shorter than header */
-	rejects(&nif, 16, 9, 1);	/* total longer than frame */
-	rejects(&nif, 24, 0xee, 0);	/* IP checksum */
-	rejects(&nif, 20, 0x20, 1);	/* first fragment */
-	rejects(&nif, 21, 1, 1);	/* later fragment */
-	rejects(&nif, 23, 99, 1);	/* protocol */
-	rejects(&nif, 33, 3, 1);	/* not our IP */
-	rejects(&nif, 26, 224, 1);	/* multicast source */
-	rejects(&nif, 34, 0, 1);	/* not an echo request */
-	rejects(&nif, 35, 1, 1);	/* bad code */
-	rejects(&nif, 42, 0xee, 0);	/* ICMP checksum */
+	rejects(&nif, 14, 0x65, 1); /* version */
+	rejects(&nif, 14, 0x44, 0); /* header too short */
+	rejects(&nif, 14, 0x4f, 0); /* header longer than packet */
+	rejects(&nif, 17, 19, 1);   /* total shorter than header */
+	rejects(&nif, 16, 9, 1);    /* total longer than frame */
+	rejects(&nif, 24, 0xee, 0); /* IP checksum */
+	rejects(&nif, 20, 0x20, 1); /* first fragment */
+	rejects(&nif, 21, 1, 1);    /* later fragment */
+	rejects(&nif, 23, 99, 1);   /* protocol */
+	rejects(&nif, 33, 3, 1);    /* not our IP */
+	rejects(&nif, 26, 224, 1);  /* multicast source */
+	rejects(&nif, 34, 0, 1);    /* not an echo request */
+	rejects(&nif, 35, 1, 1);    /* bad code */
+	rejects(&nif, 42, 0xee, 0); /* ICMP checksum */
 
 	/* Good requests: empty, odd length, and the largest that fits. */
 	for (i = 0; i < 3; i++) {
@@ -240,7 +240,7 @@ int main(void)
 	put16(f + 34, 4000);
 	put16(f + 36, 9999);
 	put16(f + 38, 16);
-	put16(f + 40, 0);	/* no UDP checksum */
+	put16(f + 40, 0); /* no UDP checksum */
 	put16(f + 24, 0);
 	put16(f + 24, ls_checksum(f + 14, 20));
 	sent_count = 0;

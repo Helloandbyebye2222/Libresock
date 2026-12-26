@@ -11,22 +11,22 @@
 #include <stdint.h>
 #include "libresock/time.h"
 
-#define LS_IP_P_TCP       6
-#define LS_TCP_HDR_LEN    20
-#define LS_TCP_CONNS      16
+#define LS_IP_P_TCP	  6
+#define LS_TCP_HDR_LEN	  20
+#define LS_TCP_CONNS	  16
 #define LS_TCP_LISTENERS  8
 #define LS_TCP_SECRET_LEN 16
-#define LS_TCP_EPHEMERAL  49152	/* first local port for connect */
-#define LS_TCP_MSS        1460
-#define LS_TCP_WINDOW     8192	/* receive buffer */
-#define LS_TCP_SNDBUF     8192
-#define LS_TCP_OOO        8	/* separate out-of-order ranges held */
-#define LS_TCP_RETRIES    10
+#define LS_TCP_EPHEMERAL  49152 /* first local port for connect */
+#define LS_TCP_MSS	  1460
+#define LS_TCP_WINDOW	  8192 /* receive buffer */
+#define LS_TCP_SNDBUF	  8192
+#define LS_TCP_OOO	  8 /* separate out-of-order ranges held */
+#define LS_TCP_RETRIES	  10
 /* Retransmission timeout (RFC 6298), in milliseconds. */
-#define LS_TCP_INIT_RTO   1000
-#define LS_TCP_MIN_RTO    200	/* below the RFC's 1 s, as Linux does */
-#define LS_TCP_MAX_RTO    16000
-#define LS_TCP_LINGER     60000	/* also the FIN-WAIT-2 limit */
+#define LS_TCP_INIT_RTO 1000
+#define LS_TCP_MIN_RTO	200 /* below the RFC's 1 s, as Linux does */
+#define LS_TCP_MAX_RTO	16000
+#define LS_TCP_LINGER	60000 /* also the FIN-WAIT-2 limit */
 
 enum ls_tcp_state {
 	LS_TCP_FREE,
@@ -42,20 +42,20 @@ enum ls_tcp_state {
 };
 
 enum ls_tcp_event {
-	LS_TCP_ACCEPT,		/* an incoming handshake completed */
-	LS_TCP_CONNECTED,	/* ls_tcp_connect succeeded */
-	LS_TCP_DATA,		/* data is waiting: call ls_tcp_recv */
-	LS_TCP_SENT,		/* send buffer space became free */
-	LS_TCP_PEER_CLOSED,	/* the peer sent FIN; call ls_tcp_close */
-	LS_TCP_CLOSED		/* last event; forget the connection */
+	LS_TCP_ACCEPT,	    /* an incoming handshake completed */
+	LS_TCP_CONNECTED,   /* ls_tcp_connect succeeded */
+	LS_TCP_DATA,	    /* data is waiting: call ls_tcp_recv */
+	LS_TCP_SENT,	    /* send buffer space became free */
+	LS_TCP_PEER_CLOSED, /* the peer sent FIN; call ls_tcp_close */
+	LS_TCP_CLOSED	    /* last event; forget the connection */
 };
 
 /* Why a connection ended, valid during LS_TCP_CLOSED. */
 enum ls_tcp_error {
-	LS_TCP_OK,		/* closed normally, or by us */
-	LS_TCP_REFUSED,		/* our SYN was answered with a reset */
-	LS_TCP_RESET,		/* the peer reset an open connection */
-	LS_TCP_TIMED_OUT	/* too many retransmissions */
+	LS_TCP_OK,	 /* closed normally, or by us */
+	LS_TCP_REFUSED,	 /* our SYN was answered with a reset */
+	LS_TCP_RESET,	 /* the peer reset an open connection */
+	LS_TCP_TIMED_OUT /* too many retransmissions */
 };
 
 struct ls_netif;
@@ -66,7 +66,7 @@ typedef void (*ls_tcp_handler)(struct ls_netif *nif, struct ls_tcp_conn *c,
 			       void *ctx);
 
 struct ls_tcp_listener {
-	unsigned int port;	/* 0 means the slot is free */
+	unsigned int port; /* 0 means the slot is free */
 	ls_tcp_handler handler;
 	void *ctx;
 };
@@ -79,35 +79,35 @@ struct ls_tcp_range {
 struct ls_tcp_conn {
 	enum ls_tcp_state state;
 	enum ls_tcp_error error;
-	unsigned char ip[4];		/* peer address */
+	unsigned char ip[4]; /* peer address */
 	unsigned int port, local_port;
-	uint32_t snd_una, snd_nxt;	/* oldest unacked, next to send */
-	uint32_t rcv_nxt;		/* next expected from the peer */
-	unsigned int mss;		/* the peer's limit */
-	ls_time_t timer;			/* last transmission or activity */
+	uint32_t snd_una, snd_nxt; /* oldest unacked, next to send */
+	uint32_t rcv_nxt;	   /* next expected from the peer */
+	unsigned int mss;	   /* the peer's limit */
+	ls_time_t timer;	   /* last transmission or activity */
 	int retries;
-	unsigned int rto;		/* current timeout, ms */
-	unsigned int srtt, rttvar;	/* smoothed estimate; 0: none yet */
-	int rtt_timing;			/* a segment is being timed */
-	uint32_t rtt_seq;		/* it is acked once snd_una reaches this */
+	unsigned int rto;	   /* current timeout, ms */
+	unsigned int srtt, rttvar; /* smoothed estimate; 0: none yet */
+	int rtt_timing;		   /* a segment is being timed */
+	uint32_t rtt_seq;	   /* it is acked once snd_una reaches this */
 	ls_time_t rtt_start;
-	ls_tcp_handler handler;		/* NULL once CLOSED was reported */
+	ls_tcp_handler handler; /* NULL once CLOSED was reported */
 	void *ctx;
-	uint32_t snd_wl1, snd_wl2;	/* last window update */
-	unsigned int snd_wnd;		/* the peer's window */
-	unsigned int max_wnd;		/* the largest it has offered */
+	uint32_t snd_wl1, snd_wl2; /* last window update */
+	unsigned int snd_wnd;	   /* the peer's window */
+	unsigned int max_wnd;	   /* the largest it has offered */
 	int fin_pending, fin_sent, dupacks;
 	/* Congestion control (RFC 5681), in bytes. */
 	unsigned int cwnd, ssthresh;
-	unsigned int syn_tx;		/* times our SYN left */
-	ls_time_t last_send;		/* when data was last sent */
-	int recovery;			/* LS_TCP_REC_*: repairing a loss */
-	uint32_t recover;		/* snd_nxt when it was noticed */
-	unsigned int limited;		/* bytes sent by limited transmit */
-	size_t snd_len, rcv_len;	/* bytes held in the buffers */
+	unsigned int syn_tx;	 /* times our SYN left */
+	ls_time_t last_send;	 /* when data was last sent */
+	int recovery;		 /* LS_TCP_REC_*: repairing a loss */
+	uint32_t recover;	 /* snd_nxt when it was noticed */
+	unsigned int limited;	 /* bytes sent by limited transmit */
+	size_t snd_len, rcv_len; /* bytes held in the buffers */
 	int ooo_count;
 	struct ls_tcp_range ooo[LS_TCP_OOO];
-	unsigned char sndbuf[LS_TCP_SNDBUF];	/* starts at snd_una */
+	unsigned char sndbuf[LS_TCP_SNDBUF]; /* starts at snd_una */
 	unsigned char rcvbuf[LS_TCP_WINDOW];
 };
 

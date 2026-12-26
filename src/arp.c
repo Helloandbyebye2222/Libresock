@@ -63,9 +63,8 @@ const unsigned char *ls_arp_lookup(const struct ls_arp_cache *cache,
 
 void ls_arp_request(struct ls_netif *nif, const unsigned char *ip)
 {
-	static const unsigned char bcast[6] = {
-		0xff, 0xff, 0xff, 0xff, 0xff, 0xff
-	};
+	static const unsigned char bcast[6] = { 0xff, 0xff, 0xff,
+						0xff, 0xff, 0xff };
 	unsigned char req[LS_ARP_LEN] = { 0, 1, 8, 0, 6, 4, 0, ARP_REQUEST };
 
 	memcpy(req + 8, nif->mac, 6);
@@ -74,8 +73,8 @@ void ls_arp_request(struct ls_netif *nif, const unsigned char *ip)
 	ls_ether_output(nif, bcast, LS_ETH_P_ARP, req, sizeof(req));
 }
 
-void ls_arp_input(struct ls_netif *nif, const unsigned char *pkt,
-		  size_t len, ls_time_t now)
+void ls_arp_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
+		  ls_time_t now)
 {
 	/* Ethernet, IPv4, address lengths 6 and 4 */
 	static const unsigned char fixed[6] = { 0, 1, 8, 0, 6, 4 };

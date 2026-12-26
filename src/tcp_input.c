@@ -34,7 +34,7 @@ static void ooo_add(struct ls_tcp_conn *c, uint32_t start, uint32_t end)
 		if (SEQ_GT(r->end, end))
 			end = r->end;
 		*r = c->ooo[--c->ooo_count];
-		i = 0;		/* the range grew: look again */
+		i = 0; /* the range grew: look again */
 	}
 	if (c->ooo_count < LS_TCP_OOO) {
 		c->ooo[c->ooo_count].start = start;
@@ -70,15 +70,15 @@ static unsigned int parse_mss(const unsigned char *seg, size_t hlen)
 	size_t i = LS_TCP_HDR_LEN;
 
 	while (i < hlen && seg[i] != 0) {
-		if (seg[i] == 1) {	/* padding */
+		if (seg[i] == 1) { /* padding */
 			i++;
 			continue;
 		}
 		if (i + 1 >= hlen || seg[i + 1] < 2 || i + seg[i + 1] > hlen)
 			break;
 		if (seg[i] == 2 && seg[i + 1] == 4) {
-			unsigned int mss = ((unsigned int)seg[i + 2] << 8) |
-					   seg[i + 3];
+			unsigned int mss =
+				((unsigned int)seg[i + 2] << 8) | seg[i + 3];
 
 			if (mss == 0)
 				break;
@@ -86,13 +86,12 @@ static unsigned int parse_mss(const unsigned char *seg, size_t hlen)
 		}
 		i += seg[i + 1];
 	}
-	return 536;		/* the default when no option is given */
+	return 536; /* the default when no option is given */
 }
 
 /* The answer to our SYN. */
 static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
-			   const unsigned char *seg, size_t hlen,
-			   ls_time_t now)
+			   const unsigned char *seg, size_t hlen, ls_time_t now)
 {
 	unsigned int flags = seg[13];
 	uint32_t seq = get32(seg + 4);
@@ -100,8 +99,8 @@ static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
 
 	if ((flags & ACK) && ack != c->snd_nxt) {
 		if (!(flags & RST))
-			ls_tcp_send_rst(nif, c->ip, c->local_port, c->port, ack, 0,
-				 RST, now);
+			ls_tcp_send_rst(nif, c->ip, c->local_port, c->port, ack,
+					0, RST, now);
 		return;
 	}
 	if (flags & RST) {
@@ -116,7 +115,7 @@ static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
 		return;
 
 	c->state = LS_TCP_ESTABLISHED;
-	c->rcv_nxt = seq + 1;	/* data on a SYN is sent again */
+	c->rcv_nxt = seq + 1; /* data on a SYN is sent again */
 	c->mss = parse_mss(seg, hlen);
 	c->snd_una = ack;
 	c->snd_wnd = ((unsigned int)seg[14] << 8) | seg[15];
@@ -146,7 +145,8 @@ static void unknown(struct ls_netif *nif, const unsigned char *src,
 	if (flags & RST)
 		return;
 	if (flags & ACK) {
-		ls_tcp_send_rst(nif, src, dport, sport, get32(seg + 8), 0, RST, now);
+		ls_tcp_send_rst(nif, src, dport, sport, get32(seg + 8), 0, RST,
+				now);
 		return;
 	}
 	if (l == NULL) {
@@ -158,7 +158,7 @@ static void unknown(struct ls_netif *nif, const unsigned char *src,
 		return;
 	c = ls_tcp_new_conn(nif);
 	if (c == NULL)
-		return;		/* full: the peer will try again */
+		return; /* full: the peer will try again */
 
 	memset(c, 0, sizeof(*c));
 	c->state = LS_TCP_SYN_RCVD;
@@ -238,7 +238,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			: (!SEQ_GT(end, c->rcv_nxt) || !SEQ_LT(seq, edge)))) {
 		if (!(flags & RST)) {
 			if (c->state == LS_TCP_TIME_WAIT && fin)
-				c->timer = now;	/* our last ACK was lost */
+				c->timer = now; /* our last ACK was lost */
 			ls_tcp_send_ack(nif, c, now);
 		}
 		return;
@@ -264,7 +264,8 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 	window = ((size_t)seg[14] << 8) | seg[15];
 	if (c->state == LS_TCP_SYN_RCVD) {
 		if (ack != c->snd_nxt) {
-			ls_tcp_send_rst(nif, src, dport, sport, ack, 0, RST, now);
+			ls_tcp_send_rst(nif, src, dport, sport, ack, 0, RST,
+					now);
 			return;
 		}
 		c->state = LS_TCP_ESTABLISHED;
@@ -290,7 +291,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 		if (SEQ_GT(ack, c->snd_una)) {
 			freed = (size_t)(ack - c->snd_una);
 			if (freed > c->snd_len)
-				freed = c->snd_len;	/* the FIN */
+				freed = c->snd_len; /* the FIN */
 			c->snd_len -= freed;
 			memmove(c->sndbuf, c->sndbuf + freed, c->snd_len);
 			c->snd_una = ack;
@@ -315,7 +316,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			c->snd_wl2 = ack;
 		}
 		if (window == 0)
-			c->retries = 0;	/* alive, just not reading */
+			c->retries = 0; /* alive, just not reading */
 	}
 
 	if (c->fin_sent && c->snd_una == c->snd_nxt) {
@@ -339,16 +340,15 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			size_t n = dlen < space - off ? dlen : space - off;
 
 			if (n > 0) {
-				memcpy(c->rcvbuf + c->rcv_len + off,
-				       seg + hlen, n);
+				memcpy(c->rcvbuf + c->rcv_len + off, seg + hlen,
+				       n);
 				ooo_add(c, seq, seq + (uint32_t)n);
 			}
 		}
-		ls_tcp_send_ack(nif, c, now);		/* ask for what is missing */
-	} else if ((dlen > 0 || fin) &&
-		   (c->state == LS_TCP_ESTABLISHED ||
-		    c->state == LS_TCP_FIN_WAIT_1 ||
-		    c->state == LS_TCP_FIN_WAIT_2)) {
+		ls_tcp_send_ack(nif, c, now); /* ask for what is missing */
+	} else if ((dlen > 0 || fin) && (c->state == LS_TCP_ESTABLISHED ||
+					 c->state == LS_TCP_FIN_WAIT_1 ||
+					 c->state == LS_TCP_FIN_WAIT_2)) {
 		/* Skip what we have and cut what does not fit. */
 		size_t skip = (size_t)(c->rcv_nxt - seq);
 

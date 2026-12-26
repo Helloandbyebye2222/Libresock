@@ -17,9 +17,8 @@ static void put32(unsigned char *p, uint32_t v)
 	p[3] = (unsigned char)v;
 }
 
-unsigned int ls_tcp_checksum(const unsigned char *src,
-				 const unsigned char *dst,
-				 const unsigned char *seg, size_t len)
+unsigned int ls_tcp_checksum(const unsigned char *src, const unsigned char *dst,
+			     const unsigned char *seg, size_t len)
 {
 	unsigned char buf[PSEUDO_LEN + MAX_SEG];
 
@@ -35,10 +34,9 @@ unsigned int ls_tcp_checksum(const unsigned char *src,
 
 /* Send one segment.  A SYN carries our MSS option. */
 static int emit_data(struct ls_netif *nif, const unsigned char *dst,
-		      unsigned int sport, unsigned int dport,
-		      uint32_t seq, uint32_t ack, unsigned int flags,
-		      size_t window, const unsigned char *data, size_t dlen,
-		      ls_time_t now)
+		     unsigned int sport, unsigned int dport, uint32_t seq,
+		     uint32_t ack, unsigned int flags, size_t window,
+		     const unsigned char *data, size_t dlen, ls_time_t now)
 {
 	unsigned char seg[LS_TCP_HDR_LEN + LS_TCP_MSS];
 	size_t len = LS_TCP_HDR_LEN;
@@ -55,7 +53,7 @@ static int emit_data(struct ls_netif *nif, const unsigned char *dst,
 	seg[14] = (unsigned char)(window >> 8);
 	seg[15] = (unsigned char)(window & 0xff);
 	if (flags & SYN) {
-		seg[20] = 2;		/* MSS option, 4 bytes */
+		seg[20] = 2; /* MSS option, 4 bytes */
 		seg[21] = 4;
 		seg[22] = LS_TCP_MSS >> 8;
 		seg[23] = LS_TCP_MSS & 0xff;
@@ -73,16 +71,15 @@ static int emit_data(struct ls_netif *nif, const unsigned char *dst,
 }
 
 void ls_tcp_send_rst(struct ls_netif *nif, const unsigned char *dst,
-		     unsigned int sport, unsigned int dport,
-		     uint32_t seq, uint32_t ack, unsigned int flags,
-		     ls_time_t now)
+		     unsigned int sport, unsigned int dport, uint32_t seq,
+		     uint32_t ack, unsigned int flags, ls_time_t now)
 {
 	emit_data(nif, dst, sport, dport, seq, ack, flags, 0, NULL, 0, now);
 }
 
 static void segment(struct ls_netif *nif, const struct ls_tcp_conn *c,
-		    uint32_t seq, unsigned int flags,
-		    const unsigned char *data, size_t dlen, ls_time_t now)
+		    uint32_t seq, unsigned int flags, const unsigned char *data,
+		    size_t dlen, ls_time_t now)
 {
 	emit_data(nif, c->ip, c->local_port, c->port, seq, c->rcv_nxt, flags,
 		  LS_TCP_WINDOW - c->rcv_len, data, dlen, now);
@@ -102,8 +99,7 @@ void ls_tcp_send_synack(struct ls_netif *nif, struct ls_tcp_conn *c,
 	segment(nif, c, c->snd_una, SYN | ACK, NULL, 0, now);
 }
 
-void ls_tcp_send_syn(struct ls_netif *nif, struct ls_tcp_conn *c,
-		     ls_time_t now)
+void ls_tcp_send_syn(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
 	c->timer = now;
 	/*
@@ -218,7 +214,7 @@ void ls_tcp_retransmit(struct ls_netif *nif, struct ls_tcp_conn *c,
 	size_t n, flight;
 
 	c->timer = now;
-	c->rtt_timing = 0;	/* Karn: an answer would be ambiguous */
+	c->rtt_timing = 0; /* Karn: an answer would be ambiguous */
 	if (c->state == LS_TCP_SYN_SENT) {
 		ls_tcp_send_syn(nif, c, now);
 		return;

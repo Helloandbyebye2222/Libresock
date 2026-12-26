@@ -17,32 +17,29 @@
 #define PSH 0x08
 #define ACK 0x10
 
-#define SEQ_LT(a, b)  ((int32_t)((a) - (b)) < 0)
-#define SEQ_GT(a, b)  SEQ_LT(b, a)
+#define SEQ_LT(a, b) ((int32_t)((a) - (b)) < 0)
+#define SEQ_GT(a, b) SEQ_LT(b, a)
 
 #define PSEUDO_LEN 12
 
-#define LS_TCP_REC_NONE    0
+#define LS_TCP_REC_NONE	   0
 #define LS_TCP_REC_TIMEOUT 1
-#define LS_TCP_REC_FAST    2
-#define MAX_SEG    (LS_ETH_MTU - LS_IP_HDR_LEN)
+#define LS_TCP_REC_FAST	   2
+#define MAX_SEG		   (LS_ETH_MTU - LS_IP_HDR_LEN)
 
 uint32_t ls_tcp_isn(const struct ls_netif *nif, unsigned int lport,
-		    const unsigned char *ip, unsigned int rport,
-		    ls_time_t now);
+		    const unsigned char *ip, unsigned int rport, ls_time_t now);
 void ls_tcp_destroy(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now);
 void ls_tcp_enter_time_wait(struct ls_netif *nif, struct ls_tcp_conn *c,
 			    ls_time_t now);
 struct ls_tcp_listener *ls_tcp_listener(struct ls_netif *nif,
 					unsigned int port);
 struct ls_tcp_conn *ls_tcp_new_conn(struct ls_netif *nif);
-unsigned int ls_tcp_checksum(const unsigned char *src,
-				 const unsigned char *dst,
-				 const unsigned char *seg, size_t len);
+unsigned int ls_tcp_checksum(const unsigned char *src, const unsigned char *dst,
+			     const unsigned char *seg, size_t len);
 void ls_tcp_send_rst(struct ls_netif *nif, const unsigned char *dst,
-		     unsigned int sport, unsigned int dport,
-		     uint32_t seq, uint32_t ack, unsigned int flags,
-		     ls_time_t now);
+		     unsigned int sport, unsigned int dport, uint32_t seq,
+		     uint32_t ack, unsigned int flags, ls_time_t now);
 void ls_tcp_send_ack(struct ls_netif *nif, const struct ls_tcp_conn *c,
 		     ls_time_t now);
 void ls_tcp_send_synack(struct ls_netif *nif, struct ls_tcp_conn *c,

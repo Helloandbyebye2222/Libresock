@@ -55,8 +55,7 @@ int main(void)
 		for (i = 0; i < len; i++)
 			buf[i + 1] = (unsigned char)i;
 		if (ls_siphash(key, buf + 1, len) != expected[len]) {
-			fprintf(stderr, "FAIL: length %u\n",
-				(unsigned int)len);
+			fprintf(stderr, "FAIL: length %u\n", (unsigned int)len);
 			bad = 1;
 		}
 		free(buf);

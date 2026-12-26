@@ -40,8 +40,8 @@ static struct ls_udp_port *find(struct ls_netif *nif, unsigned int port)
 	return NULL;
 }
 
-int ls_udp_bind(struct ls_netif *nif, unsigned int port,
-		ls_udp_handler handler, void *ctx)
+int ls_udp_bind(struct ls_netif *nif, unsigned int port, ls_udp_handler handler,
+		void *ctx)
 {
 	struct ls_udp_port *p;
 
@@ -72,8 +72,8 @@ int ls_udp_send(struct ls_netif *nif, const unsigned char *dst,
 	size_t total = LS_UDP_HDR_LEN + len;
 	unsigned int sum;
 
-	if (len > LS_UDP_MAX_DATA || src_port > 0xffff ||
-	    dst_port == 0 || dst_port > 0xffff)
+	if (len > LS_UDP_MAX_DATA || src_port > 0xffff || dst_port == 0 ||
+	    dst_port > 0xffff)
 		return -1;
 
 	seg[0] = (unsigned char)(src_port >> 8);
@@ -89,7 +89,7 @@ int ls_udp_send(struct ls_netif *nif, const unsigned char *dst,
 
 	sum = udp_checksum(nif->ip, dst, seg, total);
 	if (sum == 0)
-		sum = 0xffff;	/* 0 on the wire means "no checksum" */
+		sum = 0xffff; /* 0 on the wire means "no checksum" */
 	seg[6] = (unsigned char)(sum >> 8);
 	seg[7] = (unsigned char)(sum & 0xff);
 
@@ -97,7 +97,7 @@ int ls_udp_send(struct ls_netif *nif, const unsigned char *dst,
 }
 
 int ls_udp_input(struct ls_netif *nif, const unsigned char *src,
-		  const unsigned char *seg, size_t len, ls_time_t now)
+		 const unsigned char *seg, size_t len, ls_time_t now)
 {
 	struct ls_udp_peer peer;
 	struct ls_udp_port *p;
@@ -120,7 +120,7 @@ int ls_udp_input(struct ls_netif *nif, const unsigned char *src,
 	p = find(nif, peer.local_port);
 	if (p == NULL)
 		return -1;
-	p->handler(nif, &peer, seg + LS_UDP_HDR_LEN,
-			   total - LS_UDP_HDR_LEN, now, p->ctx);
+	p->handler(nif, &peer, seg + LS_UDP_HDR_LEN, total - LS_UDP_HDR_LEN,
+		   now, p->ctx);
 	return 0;
 }

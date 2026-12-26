@@ -10,8 +10,13 @@
 
 #include "libresock/ether.h"
 
-#define CHECK(x) do { if (!(x)) { \
-	fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); bad++; } } while (0)
+#define CHECK(x)                                                               \
+	do {                                                                   \
+		if (!(x)) {                                                    \
+			fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x);   \
+			bad++;                                                 \
+		}                                                              \
+	} while (0)
 
 static unsigned char sent[1600];
 static size_t sent_len;
@@ -33,10 +38,9 @@ static const unsigned char peer_ip[4] = { 10, 0, 0, 1 };
 
 /* "Who has 10.0.0.2?  Tell 10.0.0.1" */
 static const unsigned char request[42] = {
-	0xff, 0xff, 0xff, 0xff, 0xff, 0xff,  2, 0, 0, 0, 0, 1,  8, 6,
-	0, 1, 8, 0, 6, 4, 0, 1,
-	2, 0, 0, 0, 0, 1,  10, 0, 0, 1,
-	0, 0, 0, 0, 0, 0,  10, 0, 0, 2
+	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 2, 0, 0, 0, 0,  1, 8, 6,
+	0,    1,    8,	  0,	6,    4,    0, 1, 2, 0, 0,  0, 0, 1,
+	10,   0,    0,	  1,	0,    0,    0, 0, 0, 0, 10, 0, 0, 2
 };
 
 /* Use an exact-size heap copy so AddressSanitizer catches over-reads. */
@@ -78,15 +82,15 @@ int main(void)
 		feed(&nif, request, len, 0);
 	CHECK(sent_count == 0);
 
-	rejects(&nif, 0, 0x04);		/* not our MAC or broadcast */
-	rejects(&nif, 13, 0x00);	/* not ARP */
-	rejects(&nif, 15, 2);		/* hardware type */
-	rejects(&nif, 18, 8);		/* hardware length */
-	rejects(&nif, 19, 16);		/* protocol length */
-	rejects(&nif, 21, 3);		/* operation */
-	rejects(&nif, 22, 3);		/* group sender MAC */
-	rejects(&nif, 31, 2);		/* sender claims our IP */
-	rejects(&nif, 41, 9);		/* for another host */
+	rejects(&nif, 0, 0x04);	 /* not our MAC or broadcast */
+	rejects(&nif, 13, 0x00); /* not ARP */
+	rejects(&nif, 15, 2);	 /* hardware type */
+	rejects(&nif, 18, 8);	 /* hardware length */
+	rejects(&nif, 19, 16);	 /* protocol length */
+	rejects(&nif, 21, 3);	 /* operation */
+	rejects(&nif, 22, 3);	 /* group sender MAC */
+	rejects(&nif, 31, 2);	 /* sender claims our IP */
+	rejects(&nif, 41, 9);	 /* for another host */
 	CHECK(ls_arp_lookup(&nif.arp, peer_ip, 0) == NULL);
 
 	feed(&nif, request, sizeof(request), 100);

@@ -12,13 +12,18 @@
 #include "libresock/ether.h"
 #include "libresock/icmp.h"
 
-#define CHECK(x) do { if (!(x)) { \
-	fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); bad++; } } while (0)
+#define CHECK(x)                                                               \
+	do {                                                                   \
+		if (!(x)) {                                                    \
+			fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x);   \
+			bad++;                                                 \
+		}                                                              \
+	} while (0)
 
-#define FIN 0x01
-#define SYN 0x02
-#define RST 0x04
-#define ACK 0x10
+#define FIN		0x01
+#define SYN		0x02
+#define RST		0x04
+#define ACK		0x10
 #define LS_TCP_REC_NONE 0
 
 static struct ls_netif nif;
@@ -72,8 +77,8 @@ static uint32_t get32(const unsigned char *p)
 
 /* Fields of the last segment the stack sent. */
 #define S_FLAGS sent[47]
-#define S_SEQ   get32(sent + 38)
-#define S_ACK   get32(sent + 42)
+#define S_SEQ	get32(sent + 38)
+#define S_ACK	get32(sent + 42)
 
 static void feed(unsigned int dport, uint32_t seq, uint32_t ack,
 		 unsigned int flags, size_t dlen, int corrupt, ls_time_t now)
@@ -89,7 +94,8 @@ static void feed(unsigned int dport, uint32_t seq, uint32_t ack,
 	memcpy(p + 4, our_ip, 4);
 	p[9] = 6;
 	p[11] = (unsigned char)len;
-	s[0] = 0x0f; s[1] = 0xa0;	/* source port 4000 */
+	s[0] = 0x0f;
+	s[1] = 0xa0; /* source port 4000 */
 	s[2] = (unsigned char)(dport >> 8);
 	s[3] = (unsigned char)dport;
 	for (i = 0; i < 4; i++) {
@@ -120,9 +126,8 @@ static void reset(void)
 {
 	static const unsigned char mac[6] = { 2, 0, 0, 0, 0, 2 };
 	static const unsigned char arp[42] = {
-		2,0,0,0,0,2,  2,0,0,0,0,1,  8,6,
-		0,1,8,0,6,4,0,2,
-		2,0,0,0,0,1,  10,0,0,1,  2,0,0,0,0,2,  10,0,0,2
+		2, 0, 0, 0, 0, 2, 2, 0,	 0, 0, 0, 1, 8, 6, 0, 1, 8, 0,	6, 4, 0,
+		2, 2, 0, 0, 0, 0, 1, 10, 0, 0, 1, 2, 0, 0, 0, 0, 2, 10, 0, 0, 2
 	};
 
 	ls_netif_init(&nif, mac, our_ip, fake_xmit, NULL);
@@ -301,9 +306,9 @@ static void too_big(uint32_t seq, unsigned int mtu, size_t at, int xor,
 		    size_t len)
 {
 	static const unsigned char router[4] = { 10, 0, 0, 1 };
-	unsigned char m[36] = { 3, 4, 0, 0, 0, 0, 0, 0,
-				0x45, 0, 5, 220, 0, 0, 0x40, 0, 64, 6, 0, 0,
-				10, 0, 0, 2, 10, 0, 0, 1 };
+	unsigned char m[36] = { 3,  4,	 0, 0, 0,    0, 0,  0, 0x45, 0,
+				5,  220, 0, 0, 0x40, 0, 64, 6, 0,    0,
+				10, 0,	 0, 2, 10,   0, 0,  1 };
 	unsigned char *copy;
 	unsigned int sum;
 	int i;
@@ -311,9 +316,9 @@ static void too_big(uint32_t seq, unsigned int mtu, size_t at, int xor,
 	m[6] = (unsigned char)(mtu >> 8);
 	m[7] = (unsigned char)mtu;
 	m[28] = 0;
-	m[29] = 9;			/* our port */
+	m[29] = 9; /* our port */
 	m[30] = 0x0f;
-	m[31] = 0xa0;			/* theirs, 4000 */
+	m[31] = 0xa0; /* theirs, 4000 */
 	for (i = 0; i < 4; i++)
 		m[32 + i] = (unsigned char)(seq >> (24 - 8 * i));
 	m[at] ^= (unsigned char)xor;
@@ -342,10 +347,10 @@ static void test_frag_needed(void)
 	CHECK(conn->mss == 960 && conn->cwnd == cwnd);
 	CHECK(sent_count == 1 && S_SEQ == n && S_DLEN == 960);
 	sent_count = 0;
-	too_big(n, 1000, 0, 0, 36);		/* a repeat */
-	too_big(n, 1400, 0, 0, 36);		/* never up */
+	too_big(n, 1000, 0, 0, 36); /* a repeat */
+	too_big(n, 1400, 0, 0, 36); /* never up */
 	CHECK(conn->mss == 960 && sent_count == 0);
-	ack_to(n + 960, 30);			/* the next piece */
+	ack_to(n + 960, 30); /* the next piece */
 	CHECK(sent_count == 1 && S_SEQ == n + 960 && S_DLEN == 960);
 	ack_to(n + 8192, 40);
 	CHECK(conn->recovery == LS_TCP_REC_NONE && sent_count == 0);
@@ -353,17 +358,17 @@ static void test_frag_needed(void)
 	n = open_big();
 	for (i = 0; i < sizeof(field) / sizeof(field[0]); i++)
 		too_big(n, 1000, field[i], 2, 36);
-	too_big(n - 1, 1000, 0, 0, 36);		/* already acknowledged */
-	too_big(n + 8192, 1000, 0, 0, 36);	/* never sent */
+	too_big(n - 1, 1000, 0, 0, 36);	   /* already acknowledged */
+	too_big(n + 8192, 1000, 0, 0, 36); /* never sent */
 	for (i = 8; i < 36; i++)
-		too_big(n, 1000, 0, 0, i);	/* cut short */
+		too_big(n, 1000, 0, 0, i); /* cut short */
 	CHECK(conn->mss == 1460 && sent_count == 0);
 
 	n = open_big();
-	too_big(n, 0, 0, 0, 36);		/* an old router */
+	too_big(n, 0, 0, 0, 36); /* an old router */
 	CHECK(conn->mss == 536 && S_DLEN == 536);
 	n = open_big();
-	too_big(n, 68, 0, 0, 36);		/* the floor */
+	too_big(n, 68, 0, 0, 36); /* the floor */
 	CHECK(conn->mss == 536);
 }
 
@@ -378,8 +383,8 @@ int main(void)
 	feed(9, 1000, 555, ACK, 0, 0, 0);
 	CHECK(S_FLAGS == RST && S_SEQ == 555);
 	sent_count = 0;
-	feed(9, 1000, 0, SYN, 0, 1, 0);		/* bad checksum */
-	feed(80, 1000, 0, RST, 0, 0, 0);	/* never answer RST */
+	feed(9, 1000, 0, SYN, 0, 1, 0);	 /* bad checksum */
+	feed(80, 1000, 0, RST, 0, 0, 0); /* never answer RST */
 	CHECK(sent_count == 0);
 
 	/* Handshake, with a repeated SYN and a wrong ACK. */
@@ -387,7 +392,7 @@ int main(void)
 	feed(9, 1000, 0, SYN, 0, 0, 0);
 	n = S_SEQ + 1;
 	CHECK(S_FLAGS == (SYN | ACK) && S_ACK == 1001);
-	CHECK(sent[34 + 12] == 0x60 && sent[54] == 2);	/* MSS option */
+	CHECK(sent[34 + 12] == 0x60 && sent[54] == 2); /* MSS option */
 	feed(9, 1000, 0, SYN, 0, 0, 0);
 	CHECK(S_FLAGS == (SYN | ACK) && S_SEQ == n - 1 && accepts == 0);
 	feed(9, 1001, n + 5, ACK, 0, 0, 0);
@@ -401,7 +406,7 @@ int main(void)
 	CHECK(S_ACK == 1011);
 	feed(9, 1050, n, ACK, 10, 0, 0);
 	CHECK(S_ACK == 1011);
-	feed(9, 1006, n, ACK, 10, 0, 0);	/* overlaps what we have */
+	feed(9, 1006, n, ACK, 10, 0, 0); /* overlaps what we have */
 	CHECK(S_ACK == 1016);
 
 	/* Passive close. */
@@ -434,7 +439,7 @@ int main(void)
 	feed(9, 1001, n + 1, FIN | ACK, 0, 0, 5);
 	CHECK(S_ACK == 1002 && conn->state == LS_TCP_TIME_WAIT && closes == 1);
 	sent_count = 0;
-	feed(9, 1001, n + 1, FIN | ACK, 0, 0, 30);	/* FIN again */
+	feed(9, 1001, n + 1, FIN | ACK, 0, 0, 30); /* FIN again */
 	CHECK(sent_count == 1 && S_ACK == 1002);
 	ls_tcp_tick(&nif, 30 + LS_TCP_LINGER - 1);
 	CHECK(conn->state == LS_TCP_TIME_WAIT);
@@ -506,9 +511,12 @@ int main(void)
 		unsigned int p;
 
 		reset();
-		CHECK(ls_tcp_connect(&nif, our_ip, 4000, handler, NULL, 0) == NULL);
-		CHECK(ls_tcp_connect(&nif, bcast_ip, 80, handler, NULL, 0) == NULL);
-		CHECK(ls_tcp_connect(&nif, peer_ip, 0, handler, NULL, 0) == NULL);
+		CHECK(ls_tcp_connect(&nif, our_ip, 4000, handler, NULL, 0) ==
+		      NULL);
+		CHECK(ls_tcp_connect(&nif, bcast_ip, 80, handler, NULL, 0) ==
+		      NULL);
+		CHECK(ls_tcp_connect(&nif, peer_ip, 0, handler, NULL, 0) ==
+		      NULL);
 		c = ls_tcp_connect(&nif, peer_ip, 4000, handler, NULL, 0);
 		CHECK(c != NULL && c->state == LS_TCP_SYN_SENT);
 		p = S_SPORT;
@@ -559,8 +567,8 @@ int main(void)
 		c = ls_tcp_connect(&nif, peer_ip, 4000, handler, NULL, 0);
 		CHECK(c->local_port != p);
 		for (i = 1; i < LS_TCP_CONNS; i++)
-			CHECK(ls_tcp_connect(&nif, peer_ip, 4000, handler,
-					     NULL, 0) != NULL);
+			CHECK(ls_tcp_connect(&nif, peer_ip, 4000, handler, NULL,
+					     0) != NULL);
 		CHECK(ls_tcp_connect(&nif, peer_ip, 4000, handler, NULL, 0) ==
 		      NULL);
 	}
@@ -576,9 +584,9 @@ int main(void)
 		feed(9, 1041, n, ACK, 10, 0, 0);
 		CHECK(S_ACK == 1001 && conn->rcv_len == 0 && datas == 0);
 		CHECK(conn->ooo_count == 2);
-		feed(9, 1031, n, ACK, 10, 0, 0);	/* joins the two */
+		feed(9, 1031, n, ACK, 10, 0, 0); /* joins the two */
 		CHECK(conn->ooo_count == 1);
-		feed(9, 1001, n, ACK, 20, 0, 0);	/* fills the gap */
+		feed(9, 1001, n, ACK, 20, 0, 0); /* fills the gap */
 		CHECK(S_ACK == 1051 && conn->rcv_len == 50 && datas == 1);
 		CHECK(conn->ooo_count == 0);
 		CHECK(ls_tcp_recv(&nif, conn, got, sizeof(got), 0) == 50);
@@ -672,14 +680,15 @@ int main(void)
 		sent_count = 0;
 		CHECK(ls_tcp_send(&nif, conn, big, 1000, 10) == 1000);
 		CHECK(sent_count == 2 && conn->snd_nxt == n + 1000);
-		CHECK(S_SEQ == n + 536 && memcmp(sent + 54, big + 536, 464) == 0);
+		CHECK(S_SEQ == n + 536 &&
+		      memcmp(sent + 54, big + 536, 464) == 0);
 		sent_count = 0;
 		ls_tcp_tick(&nif, 10 + LS_TCP_MIN_RTO - 1);
 		CHECK(sent_count == 0);
 		ls_tcp_tick(&nif, 10 + LS_TCP_MIN_RTO);
 		CHECK(sent_count == 1 && S_SEQ == n && conn->cwnd == 536);
 		sent_count = 0;
-		feed(9, 1011, n + 536, ACK, 0, 0, 12);	/* partial ACK */
+		feed(9, 1011, n + 536, ACK, 0, 0, 12); /* partial ACK */
 		CHECK(sent_count == 1 && S_SEQ == n + 536);
 		CHECK(conn->snd_len == 464 && conn->snd_una == n + 536);
 		CHECK(memcmp(conn->sndbuf, big + 536, 464) == 0);
@@ -718,7 +727,8 @@ int main(void)
 		window = 8192;
 		feed(9, 1001, n + 1, ACK, 0, 0, 500000);
 		/* It opens: cwnd now limits what goes out. */
-		CHECK(conn->snd_nxt > n + 1 && conn->snd_nxt <= n + conn->cwnd + 1);
+		CHECK(conn->snd_nxt > n + 1 &&
+		      conn->snd_nxt <= n + conn->cwnd + 1);
 
 		/* A full receive buffer shuts our window. */
 		reset();

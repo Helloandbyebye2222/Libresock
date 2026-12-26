@@ -11,11 +11,11 @@
 #include "libresock/ip.h"
 #include "siphash.h"
 
-#define MAX_SENDS   3		/* at 0, 1 and 3 seconds */
-#define FIRST_WAIT  1000
-#define SEND_RETRY  200		/* after a failed send, as during ARP */
-#define PORT_BASE   49152
-#define PORT_RANGE  16384
+#define MAX_SENDS  3 /* at 0, 1 and 3 seconds */
+#define FIRST_WAIT 1000
+#define SEND_RETRY 200 /* after a failed send, as during ARP */
+#define PORT_BASE  49152
+#define PORT_RANGE 16384
 
 int ls_dns_init(struct ls_dns *dns, struct ls_netif *nif,
 		const unsigned char *server, const unsigned char *secret)
@@ -44,7 +44,7 @@ static void finish(struct ls_dns_query *q, enum ls_dns_status status,
 	strcpy(name, q->name);
 	if (ip != NULL)
 		memcpy(addr, ip, 4);
-	ls_udp_unbind(nif, q->port);	/* does nothing for port 0 */
+	ls_udp_unbind(nif, q->port); /* does nothing for port 0 */
 	q->done = NULL;
 	done(nif, name, status, ip != NULL ? addr : NULL, now, ctx);
 }
@@ -100,7 +100,7 @@ static void reply(struct ls_netif *nif, const struct ls_udp_peer *peer,
 		return;
 	status = ls_dns_parse_reply(data, len, q->id, q->name, &answer);
 	if (status == LS_DNS_BAD)
-		return;		/* keep waiting for the real reply */
+		return; /* keep waiting for the real reply */
 	if (status == LS_DNS_OK)
 		cache_store(q->dns, q->name, &answer, now);
 	finish(q, status, status == LS_DNS_OK ? answer.ip : NULL, now);
@@ -142,16 +142,15 @@ static int open_port(struct ls_dns_query *q)
 	return -1;
 }
 
-int ls_dns_resolve(struct ls_dns *dns, const char *name,
-		   ls_dns_handler done, void *ctx, ls_time_t now)
+int ls_dns_resolve(struct ls_dns *dns, const char *name, ls_dns_handler done,
+		   void *ctx, ls_time_t now)
 {
 	unsigned char msg[LS_DNS_MAX_QUERY];
 	struct ls_dns_query *q = NULL;
 	struct ls_dns_entry *e;
 	size_t len, i;
 
-	if (done == NULL ||
-	    ls_dns_build_query(msg, sizeof(msg), 0, name) < 0)
+	if (done == NULL || ls_dns_build_query(msg, sizeof(msg), 0, name) < 0)
 		return -1;
 	for (i = 0; i < LS_DNS_QUERIES && q == NULL; i++)
 		if (dns->query[i].done == NULL)
@@ -163,8 +162,9 @@ int ls_dns_resolve(struct ls_dns *dns, const char *name,
 	if (name[len - 1] == '.')
 		len--;
 	for (i = 0; i < len; i++)
-		q->name[i] = name[i] >= 'A' && name[i] <= 'Z' ?
-			     (char)(name[i] - 'A' + 'a') : name[i];
+		q->name[i] = name[i] >= 'A' && name[i] <= 'Z'
+				     ? (char)(name[i] - 'A' + 'a')
+				     : name[i];
 	q->name[len] = '\0';
 	q->dns = dns;
 	q->ctx = ctx;

@@ -14,20 +14,20 @@
 #include "libresock/tcp.h"
 #include "libresock/udp.h"
 
-#define LS_ETH_ALEN     6
-#define LS_ETH_HDR_LEN  14
-#define LS_ETH_MIN_LEN  60	/* without the frame check sequence */
-#define LS_ETH_MTU      1500
+#define LS_ETH_ALEN    6
+#define LS_ETH_HDR_LEN 14
+#define LS_ETH_MIN_LEN 60 /* without the frame check sequence */
+#define LS_ETH_MTU     1500
 
-#define LS_ETH_P_IP     0x0800
-#define LS_ETH_P_ARP    0x0806
+#define LS_ETH_P_IP  0x0800
+#define LS_ETH_P_ARP 0x0806
 
 /* One network interface.  Addresses are stored in network byte order. */
 struct ls_netif {
 	unsigned char mac[LS_ETH_ALEN];
 	unsigned char ip[4];
-	unsigned char netmask[4];	/* all zero: every host is on-link */
-	unsigned char gateway[4];	/* all zero: no gateway */
+	unsigned char netmask[4]; /* all zero: every host is on-link */
+	unsigned char gateway[4]; /* all zero: no gateway */
 	/* Transmit a complete frame.  Returns 0, or -1 on error. */
 	int (*xmit)(void *ctx, const unsigned char *frame, size_t len);
 	void *ctx;
@@ -36,11 +36,11 @@ struct ls_netif {
 	struct ls_tcp_listener tcp_listen[LS_TCP_LISTENERS];
 	struct ls_tcp_conn tcp[LS_TCP_CONNS];
 	unsigned char tcp_secret[LS_TCP_SECRET_LEN];
-	int tcp_has_secret;	/* see ls_tcp_set_secret */
-	unsigned int tcp_port;	/* last ephemeral port; 0 before the first */
-	ls_time_t icmp_sec;	/* rate limit for ICMP errors */
+	int tcp_has_secret;    /* see ls_tcp_set_secret */
+	unsigned int tcp_port; /* last ephemeral port; 0 before the first */
+	ls_time_t icmp_sec;    /* rate limit for ICMP errors */
 	int icmp_count;
-	unsigned int ip_id;	/* next IPv4 identification */
+	unsigned int ip_id; /* next IPv4 identification */
 };
 
 /* Set up an interface with an empty ARP cache. */

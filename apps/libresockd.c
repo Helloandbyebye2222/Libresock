@@ -19,7 +19,7 @@
 #include "libresock/ip.h"
 #include "libresock/tap.h"
 
-static int loss;		/* percentage of frames to drop, for testing */
+static int loss; /* percentage of frames to drop, for testing */
 
 static int lost(void)
 {
@@ -39,8 +39,8 @@ static int tap_xmit(void *ctx, const unsigned char *frame, size_t len)
 	return 0;
 }
 
-#define ECHO_PORT 7
-#define DISCARD_PORT 9	/* RFC 863 */
+#define ECHO_PORT    7
+#define DISCARD_PORT 9 /* RFC 863 */
 
 static void udp_echo(struct ls_netif *nif, const struct ls_udp_peer *peer,
 		     const unsigned char *data, size_t len, ls_time_t now,
@@ -50,8 +50,8 @@ static void udp_echo(struct ls_netif *nif, const struct ls_udp_peer *peer,
 	/* Never answer another echo service: that would loop forever. */
 	if (peer->port == 0 || peer->port == ECHO_PORT)
 		return;
-	ls_udp_send(nif, peer->ip, peer->local_port, peer->port,
-		    data, len, now);
+	ls_udp_send(nif, peer->ip, peer->local_port, peer->port, data, len,
+		    now);
 }
 
 static void tcp_log(const struct ls_tcp_conn *c, const char *what)
@@ -122,7 +122,7 @@ static int random_bytes(unsigned char *buf, size_t len)
 
 #define GREETING "hello from libresock\n"
 
-static unsigned long bulk_left;	/* -s: bytes still to queue */
+static unsigned long bulk_left; /* -s: bytes still to queue */
 static int bulk;		/* -s was given */
 static unsigned int shown_mss;
 
@@ -171,9 +171,10 @@ static void tcp_client(struct ls_netif *nif, struct ls_tcp_conn *c,
 		return;
 	}
 	if (event == LS_TCP_CLOSED) {
-		tcp_log(c, c->error == LS_TCP_REFUSED ? "refused" :
-			c->error == LS_TCP_TIMED_OUT ? "timed out" :
-			c->error == LS_TCP_RESET ? "reset" : "closed");
+		tcp_log(c, c->error == LS_TCP_REFUSED	  ? "refused"
+			   : c->error == LS_TCP_TIMED_OUT ? "timed out"
+			   : c->error == LS_TCP_RESET	  ? "reset"
+							  : "closed");
 		return;
 	}
 	if (event == LS_TCP_SENT)
@@ -210,17 +211,18 @@ static int parse_name(const char *s, char *name, size_t size,
 }
 
 static unsigned int peer_port;
-static int failed;		/* the -c demo cannot go on */
+static int failed; /* the -c demo cannot go on */
 
 static void connect_to(struct ls_netif *nif, const unsigned char *ip,
 		       ls_time_t now)
 {
 	if (ls_ip_next_hop(nif, ip) == NULL) {
-		fprintf(stderr, "libresockd: no route to %u.%u.%u.%u (use -g)\n",
-			ip[0], ip[1], ip[2], ip[3]);
+		fprintf(stderr,
+			"libresockd: no route to %u.%u.%u.%u (use -g)\n", ip[0],
+			ip[1], ip[2], ip[3]);
 		failed = 1;
-	} else if (ls_tcp_connect(nif, ip, peer_port, tcp_client, NULL,
-				  now) == NULL) {
+	} else if (ls_tcp_connect(nif, ip, peer_port, tcp_client, NULL, now) ==
+		   NULL) {
 		fprintf(stderr, "libresockd: cannot connect to %u.%u.%u.%u\n",
 			ip[0], ip[1], ip[2], ip[3]);
 		failed = 1;
@@ -308,7 +310,7 @@ int main(int argc, char **argv)
 	unsigned char secret[LS_TCP_SECRET_LEN];
 	static struct ls_dns dns;
 	unsigned char server[4];
-	char name[LS_DNS_MAX_NAME + 2];	/* room for a trailing dot */
+	char name[LS_DNS_MAX_NAME + 2]; /* room for a trailing dot */
 	int have_server = 0, by_name = 0;
 	struct timespec ts;
 	int verbose = 0;
@@ -328,7 +330,8 @@ int main(int argc, char **argv)
 		if (strcmp(opt, "-l") == 0) {
 			loss = atoi(val);
 			if (loss < 0 || loss > 90) {
-				fprintf(stderr, "libresockd: loss must be 0 to 90\n");
+				fprintf(stderr,
+					"libresockd: loss must be 0 to 90\n");
 				return 2;
 			}
 		} else if (strcmp(opt, "-s") == 0) {
@@ -336,7 +339,8 @@ int main(int argc, char **argv)
 
 			if (val[0] == '-' ||
 			    sscanf(val, "%9lu%c", &bulk_left, &last) != 1) {
-				fprintf(stderr, "libresockd: bad size %s\n", val);
+				fprintf(stderr, "libresockd: bad size %s\n",
+					val);
 				return 2;
 			}
 			bulk = 1;
@@ -345,23 +349,27 @@ int main(int argc, char **argv)
 			by_name = parse_target(val, peer, &peer_port) != 0;
 			if (by_name && parse_name(val, name, sizeof(name),
 						  &peer_port) != 0) {
-				fprintf(stderr, "libresockd: bad address %s\n", val);
+				fprintf(stderr, "libresockd: bad address %s\n",
+					val);
 				return 2;
 			}
 		} else if (strcmp(opt, "-d") == 0) {
 			if (parse_ip(val, server) != 0) {
-				fprintf(stderr, "libresockd: bad server %s\n", val);
+				fprintf(stderr, "libresockd: bad server %s\n",
+					val);
 				return 2;
 			}
 			have_server = 1;
 		} else if (strcmp(opt, "-m") == 0) {
 			if (parse_ip(val, netmask) != 0) {
-				fprintf(stderr, "libresockd: bad netmask %s\n", val);
+				fprintf(stderr, "libresockd: bad netmask %s\n",
+					val);
 				return 2;
 			}
 		} else if (strcmp(opt, "-g") == 0) {
 			if (parse_ip(val, gateway) != 0) {
-				fprintf(stderr, "libresockd: bad gateway %s\n", val);
+				fprintf(stderr, "libresockd: bad gateway %s\n",
+					val);
 				return 2;
 			}
 		} else {
@@ -375,7 +383,8 @@ int main(int argc, char **argv)
 
 	fd = ls_tap_open(ifname);
 	if (fd < 0) {
-		fprintf(stderr, "libresockd: %s: %s\n", ifname, strerror(errno));
+		fprintf(stderr, "libresockd: %s: %s\n", ifname,
+			strerror(errno));
 		return 1;
 	}
 	ls_netif_init(&nif, mac, ip, tap_xmit, &fd);
@@ -389,7 +398,8 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	if (target != NULL && !by_name && ls_ip_next_hop(&nif, peer) == NULL) {
-		fprintf(stderr, "libresockd: no route to %s (use -g)\n", target);
+		fprintf(stderr, "libresockd: no route to %s (use -g)\n",
+			target);
 		return 2;
 	}
 	if (ls_udp_bind(&nif, ECHO_PORT, udp_echo, NULL) != 0) {
@@ -410,11 +420,13 @@ int main(int argc, char **argv)
 		unsigned char key[16];
 
 		if (random_bytes(key, sizeof(key)) != 0) {
-			fprintf(stderr, "libresockd: cannot read /dev/urandom\n");
+			fprintf(stderr,
+				"libresockd: cannot read /dev/urandom\n");
 			return 1;
 		}
 		if (ls_dns_init(&dns, &nif, server, key) != 0) {
-			fprintf(stderr, "libresockd: cannot reach the DNS server\n");
+			fprintf(stderr,
+				"libresockd: cannot reach the DNS server\n");
 			return 2;
 		}
 	}
@@ -466,8 +478,7 @@ int main(int argc, char **argv)
 				fflush(stdout);
 			}
 			if (!lost())
-				ls_ether_input(&nif, buf, (size_t)n,
-					       now);
+				ls_ether_input(&nif, buf, (size_t)n, now);
 		}
 		ls_tcp_tick(&nif, now);
 		if (have_server)
@@ -478,9 +489,11 @@ int main(int argc, char **argv)
 	return 1;
 
 usage:
-	fprintf(stderr, "usage: %s [-v] [-l percent] [-m netmask] [-g gateway]"
+	fprintf(stderr,
+		"usage: %s [-v] [-l percent] [-m netmask] [-g gateway]"
 		" [-d server]"
 		" [-c host:port]"
-		" [-s bytes] [interface]\n", argv[0]);
+		" [-s bytes] [interface]\n",
+		argv[0]);
 	return 2;
 }

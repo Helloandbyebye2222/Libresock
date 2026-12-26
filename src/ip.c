@@ -34,8 +34,8 @@ const unsigned char *ls_ip_next_hop(const struct ls_netif *nif,
 
 	for (i = 0; i < 4; i++)
 		if ((dst[i] ^ nif->ip[i]) & nif->netmask[i])
-			return memcmp(nif->gateway, none, 4) != 0 ?
-			       nif->gateway : NULL;
+			return memcmp(nif->gateway, none, 4) != 0 ? nif->gateway
+								  : NULL;
 	return dst;
 }
 
@@ -46,8 +46,8 @@ static int bad_source(const struct ls_netif *nif, const unsigned char *ip)
 	       memcmp(ip, nif->ip, 4) == 0 || subnet_broadcast(nif, ip);
 }
 
-void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt,
-		 size_t len, ls_time_t now)
+void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
+		 ls_time_t now)
 {
 	size_t hlen, total;
 
@@ -71,14 +71,14 @@ void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt,
 	else if (pkt[9] == LS_IP_P_TCP)
 		ls_tcp_input(nif, pkt + 12, pkt + hlen, total - hlen, now);
 	else if (pkt[9] == LS_IP_P_UDP &&
-		 ls_udp_input(nif, pkt + 12, pkt + hlen, total - hlen,
-			      now) != 0)
+		 ls_udp_input(nif, pkt + 12, pkt + hlen, total - hlen, now) !=
+			 0)
 		ls_icmp_port_unreachable(nif, pkt, total, now);
 }
 
 int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
-		 unsigned int proto, const unsigned char *payload,
-		 size_t len, ls_time_t now)
+		 unsigned int proto, const unsigned char *payload, size_t len,
+		 ls_time_t now)
 {
 	unsigned char pkt[LS_ETH_MTU];
 	const unsigned char *mac, *hop;
@@ -99,13 +99,13 @@ int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
 
 	total = LS_IP_HDR_LEN + len;
 	memset(pkt, 0, LS_IP_HDR_LEN);
-	pkt[0] = 0x45;		/* version 4, five header words */
+	pkt[0] = 0x45; /* version 4, five header words */
 	pkt[2] = (unsigned char)(total >> 8);
 	pkt[3] = (unsigned char)(total & 0xff);
 	pkt[4] = (unsigned char)((nif->ip_id >> 8) & 0xff);
 	pkt[5] = (unsigned char)(nif->ip_id & 0xff);
 	nif->ip_id++;
-	pkt[6] = 0x40;		/* don't fragment */
+	pkt[6] = 0x40; /* don't fragment */
 	pkt[8] = IP_TTL;
 	pkt[9] = (unsigned char)proto;
 	memcpy(pkt + 12, nif->ip, 4);
