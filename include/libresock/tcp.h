@@ -15,6 +15,7 @@
 #define LS_TCP_HDR_LEN    20
 #define LS_TCP_CONNS      16
 #define LS_TCP_LISTENERS  8
+#define LS_TCP_SECRET_LEN 16
 #define LS_TCP_EPHEMERAL  49152	/* first local port for connect */
 #define LS_TCP_MSS        1460
 #define LS_TCP_WINDOW     8192	/* receive buffer */
@@ -102,14 +103,21 @@ struct ls_tcp_conn {
 	unsigned char rcvbuf[LS_TCP_WINDOW];
 };
 
+/*
+ * Set the key for initial sequence numbers: LS_TCP_SECRET_LEN bytes from
+ * a cryptographically secure source.  Call after ls_netif_init; until
+ * then ls_tcp_listen and ls_tcp_connect fail.
+ */
+void ls_tcp_set_secret(struct ls_netif *nif, const unsigned char *secret);
+
 /* Accept connections on port.  Returns 0 or -1. */
 int ls_tcp_listen(struct ls_netif *nif, unsigned int port,
 		  ls_tcp_handler handler, void *ctx);
 
 /*
  * Open a connection to ip:port, which must be on the local network.
- * Returns the connection, or NULL if the address or port is invalid or
- * the table is full.  The handler is never called from inside this
+ * Returns the connection, or NULL if no secret is set, the address or
+ * port is invalid, or the table is full.  The handler is never called from inside this
  * function: it later gets LS_TCP_CONNECTED, or LS_TCP_CLOSED with
  * c->error saying why.  ls_tcp_close before then gives up.
  */

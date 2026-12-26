@@ -23,6 +23,9 @@
 #define PSEUDO_LEN 12
 #define MAX_SEG    (LS_ETH_MTU - LS_IP_HDR_LEN)
 
+uint32_t ls_tcp_isn(const struct ls_netif *nif, unsigned int lport,
+		    const unsigned char *ip, unsigned int rport,
+		    ls_time_t now);
 void ls_tcp_destroy(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now);
 void ls_tcp_enter_time_wait(struct ls_netif *nif, struct ls_tcp_conn *c,
 			    ls_time_t now);

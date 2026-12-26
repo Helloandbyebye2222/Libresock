@@ -97,17 +97,25 @@ static ls_time_t to_ms(const struct timespec *ts)
 	       (ls_time_t)(ts->tv_nsec / 1000000);
 }
 
-/* Unpredictable start for TCP sequence numbers. */
-static uint32_t random_seed(void)
+/* Fill buf from the kernel's random source.  Returns 0 or -1. */
+static int random_bytes(unsigned char *buf, size_t len)
 {
-	uint32_t seed = 0;
 	int fd = open("/dev/urandom", O_RDONLY);
+	size_t got = 0;
 
-	if (fd < 0 || read(fd, &seed, sizeof(seed)) != (ssize_t)sizeof(seed))
-		seed = (uint32_t)time(NULL);
-	if (fd >= 0)
-		close(fd);
-	return seed;
+	if (fd < 0)
+		return -1;
+	while (got < len) {
+		ssize_t n = read(fd, buf + got, len - got);
+
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+			break;
+		got += (size_t)n;
+	}
+	close(fd);
+	return got == len ? 0 : -1;
 }
 
 #define GREETING "hello from libresock\n"
@@ -165,6 +173,7 @@ int main(int argc, char **argv)
 	const char *ifname = "tap0";
 	const char *target = NULL;
 	unsigned char peer[4];
+	unsigned char secret[LS_TCP_SECRET_LEN];
 	unsigned int peer_port = 0;
 	struct timespec ts;
 	int verbose = 0;
@@ -208,7 +217,11 @@ int main(int argc, char **argv)
 		fprintf(stderr, "libresockd: cannot bind echo port\n");
 		return 1;
 	}
-	nif.tcp_isn = random_seed();
+	if (random_bytes(secret, sizeof(secret)) != 0) {
+		fprintf(stderr, "libresockd: cannot read /dev/urandom\n");
+		return 1;
+	}
+	ls_tcp_set_secret(&nif, secret);
 	if (ls_tcp_listen(&nif, ECHO_PORT, tcp_service, NULL) != 0 ||
 	    ls_tcp_listen(&nif, DISCARD_PORT, tcp_service, NULL) != 0) {
 		fprintf(stderr, "libresockd: cannot listen\n");

@@ -6,6 +6,7 @@
  */
 #include <string.h>
 
+#include "siphash.h"
 #include "tcp_internal.h"
 
 /* Report CLOSED, once.  The handler is only set after ACCEPT is due. */
@@ -46,12 +47,49 @@ struct ls_tcp_listener *ls_tcp_listener(struct ls_netif *nif,
 	return NULL;
 }
 
+void ls_tcp_set_secret(struct ls_netif *nif, const unsigned char *secret)
+{
+	memcpy(nif->tcp_secret, secret, LS_TCP_SECRET_LEN);
+	nif->tcp_has_secret = 1;
+}
+
+/* What a hash is for, so that one use reveals nothing about another. */
+#define HASH_ISN  0
+#define HASH_PORT 1
+
+static uint64_t secret_hash(const struct ls_netif *nif, unsigned int use,
+			    unsigned int lport, const unsigned char *ip,
+			    unsigned int rport)
+{
+	/* use, local address and port, remote address and port */
+	unsigned char in[13];
+
+	in[0] = (unsigned char)use;
+	memcpy(in + 1, nif->ip, 4);
+	in[5] = (unsigned char)(lport >> 8);
+	in[6] = (unsigned char)(lport & 0xff);
+	memcpy(in + 7, ip, 4);
+	in[11] = (unsigned char)(rport >> 8);
+	in[12] = (unsigned char)(rport & 0xff);
+	return ls_siphash(nif->tcp_secret, in, sizeof(in));
+}
+
+/* RFC 6528: a 4 microsecond clock plus a keyed hash of the connection. */
+uint32_t ls_tcp_isn(const struct ls_netif *nif, unsigned int lport,
+		    const unsigned char *ip, unsigned int rport, ls_time_t now)
+{
+	uint32_t clock = (uint32_t)(now * 250);
+
+	return clock + (uint32_t)secret_hash(nif, HASH_ISN, lport, ip, rport);
+}
+
 int ls_tcp_listen(struct ls_netif *nif, unsigned int port,
 		  ls_tcp_handler handler, void *ctx)
 {
 	struct ls_tcp_listener *l;
 
-	if (port == 0 || port > 0xffff || handler == NULL ||
+	if (!nif->tcp_has_secret || port == 0 || port > 0xffff ||
+	    handler == NULL ||
 	    ls_tcp_listener(nif, port))
 		return -1;
 	l = ls_tcp_listener(nif, 0);
@@ -159,13 +197,17 @@ static int port_in_use(struct ls_netif *nif, unsigned int port)
 	return 0;
 }
 
-/* Go round the ephemeral range, starting at a random point. */
+/* Go round the ephemeral range, starting at a secret point. */
 static unsigned int ephemeral_port(struct ls_netif *nif)
 {
 	unsigned int range = 0x10000 - LS_TCP_EPHEMERAL;
 
-	if (nif->tcp_port == 0)
-		nif->tcp_port = LS_TCP_EPHEMERAL + nif->tcp_isn % range;
+	if (nif->tcp_port == 0) {
+		static const unsigned char any[4] = { 0, 0, 0, 0 };
+		uint64_t h = secret_hash(nif, HASH_PORT, 0, any, 0);
+
+		nif->tcp_port = LS_TCP_EPHEMERAL + (unsigned int)(h % range);
+	}
 	do {
 		if (++nif->tcp_port > 0xffff)
 			nif->tcp_port = LS_TCP_EPHEMERAL;
@@ -181,7 +223,8 @@ struct ls_tcp_conn *ls_tcp_connect(struct ls_netif *nif,
 	struct ls_tcp_conn *c;
 	unsigned int lport;
 
-	if (port == 0 || port > 0xffff || handler == NULL || ip[0] == 0 ||
+	if (!nif->tcp_has_secret || port == 0 || port > 0xffff ||
+	    handler == NULL || ip[0] == 0 ||
 	    ip[0] == 127 || ip[0] >= 224 || memcmp(ip, nif->ip, 4) == 0)
 		return NULL;
 	c = ls_tcp_new_conn(nif);
@@ -195,8 +238,7 @@ struct ls_tcp_conn *ls_tcp_connect(struct ls_netif *nif,
 	memcpy(c->ip, ip, 4);
 	c->port = port;
 	c->local_port = lport;
-	nif->tcp_isn += 64000 + (uint32_t)now;
-	c->snd_una = nif->tcp_isn;
+	c->snd_una = ls_tcp_isn(nif, lport, ip, port, now);
 	c->snd_nxt = c->snd_una + 1;
 	c->mss = 536;
 	c->rto = LS_TCP_INIT_RTO;

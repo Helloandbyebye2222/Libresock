@@ -164,8 +164,7 @@ static void unknown(struct ls_netif *nif, const unsigned char *src,
 	c->port = sport;
 	c->local_port = dport;
 	c->rcv_nxt = seq + 1;
-	nif->tcp_isn += 64000 + (uint32_t)now;
-	c->snd_una = nif->tcp_isn;
+	c->snd_una = ls_tcp_isn(nif, dport, src, sport, now);
 	c->snd_nxt = c->snd_una + 1;
 	c->mss = parse_mss(seg, hlen);
 	c->rto = LS_TCP_INIT_RTO;
