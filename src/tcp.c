@@ -283,3 +283,55 @@ void ls_tcp_tick(struct ls_netif *nif, ls_time_t now)
 		ls_tcp_retransmit(nif, c, now);
 	}
 }
+
+/* The smallest MSS an ICMP message can give a connection. */
+#define MIN_PMTU_MSS 536
+
+/*
+ * RFC 1191.  Anyone can forge ICMP, so the quoted segment must be one of
+ * ours that is still unacknowledged (RFC 5927).
+ */
+void ls_tcp_frag_needed(struct ls_netif *nif, const unsigned char *quote,
+			size_t len, unsigned int mtu, ls_time_t now)
+{
+	const unsigned char *t;
+	unsigned int lport, rport, mss;
+	size_t hlen;
+	uint32_t seq;
+	int i;
+
+	(void)now;
+	/* Its IPv4 header and at least 8 bytes of TCP (RFC 792). */
+	if (len < LS_IP_HDR_LEN || (quote[0] >> 4) != 4)
+		return;
+	hlen = (size_t)(quote[0] & 0x0f) * 4;
+	if (hlen < LS_IP_HDR_LEN || len < hlen + 8 ||
+	    quote[9] != LS_IP_P_TCP || memcmp(quote + 12, nif->ip, 4) != 0)
+		return;
+	t = quote + hlen;
+	lport = ((unsigned int)t[0] << 8) | t[1];
+	rport = ((unsigned int)t[2] << 8) | t[3];
+	seq = ((uint32_t)t[4] << 24) | ((uint32_t)t[5] << 16) |
+	      ((uint32_t)t[6] << 8) | t[7];
+
+	mss = mtu > LS_IP_HDR_LEN + LS_TCP_HDR_LEN + MIN_PMTU_MSS ?
+	      mtu - LS_IP_HDR_LEN - LS_TCP_HDR_LEN : MIN_PMTU_MSS;
+
+	for (i = 0; i < LS_TCP_CONNS; i++) {
+		struct ls_tcp_conn *c = &nif->tcp[i];
+
+		if (c->state == LS_TCP_FREE || c->state == LS_TCP_TIME_WAIT ||
+		    c->state == LS_TCP_SYN_SENT ||
+		    c->state == LS_TCP_SYN_RCVD ||
+		    c->local_port != lport || c->port != rport ||
+		    memcmp(c->ip, quote + 16, 4) != 0)
+			continue;
+		if (SEQ_LT(seq, c->snd_una) || !SEQ_LT(seq, c->snd_nxt))
+			return;
+		/* Only ever down.  Repeats of the message end here. */
+		if (mss >= c->mss)
+			return;
+		c->mss = mss;
+		return;
+	}
+}

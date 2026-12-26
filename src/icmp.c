@@ -12,6 +12,8 @@
 #include "libresock/ip.h"
 
 #define ICMP_ECHO_REPLY   0
+#define ICMP_UNREACHABLE  3
+#define ICMP_FRAG_NEEDED  4	/* code, RFC 1191 */
 #define ICMP_ECHO_REQUEST 8
 #define ICMP_HDR_LEN      8
 
@@ -23,9 +25,14 @@ void ls_icmp_input(struct ls_netif *nif, const unsigned char *src,
 
 	if (len < ICMP_HDR_LEN || len > sizeof(reply))
 		return;
-	if (msg[0] != ICMP_ECHO_REQUEST || msg[1] != 0)
-		return;
 	if (ls_checksum(msg, len) != 0)
+		return;
+	if (msg[0] == ICMP_UNREACHABLE && msg[1] == ICMP_FRAG_NEEDED) {
+		ls_tcp_frag_needed(nif, msg + ICMP_HDR_LEN, len - ICMP_HDR_LEN,
+				   ((unsigned int)msg[6] << 8) | msg[7], now);
+		return;
+	}
+	if (msg[0] != ICMP_ECHO_REQUEST || msg[1] != 0)
 		return;
 
 	memcpy(reply, msg, len);

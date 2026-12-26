@@ -159,10 +159,10 @@ libresock 0.05 checklist
 ========================
 
 Step 1: ICMP "fragmentation needed" (RFC 1191)
-  [ ] Accept type 3, code 4 and pass it to TCP
-  [ ] Match addresses, ports and an unacknowledged sequence number
+  [x] Accept type 3, code 4 and pass it to TCP
+  [x] Match addresses, ports and an unacknowledged sequence number
       (RFC 5927)
-  [ ] Lower the connection's MSS to the MTU minus 40, not below 536;
+  [x] Lower the connection's MSS to the MTU minus 40, not below 536;
       use 536 if no MTU is reported
 
 Step 2: Resend
