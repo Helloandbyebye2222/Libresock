@@ -104,6 +104,7 @@ void ls_tcp_probe_reset(const struct ls_netif *nif, struct ls_tcp_conn *c,
 	c->probe_size = 0;
 	c->probe_bad = 0;
 	c->probe_hint = 0;
+	c->bh_mss = 0;
 	wait_for(c, now, nif->tcp_probe_wait);
 }
 
@@ -156,4 +157,35 @@ void ls_tcp_probe_lost(struct ls_netif *nif, struct ls_tcp_conn *c,
 	touch(nif, c, now);
 	settle(nif, c, now, LS_TCP_PROBE_GAP);
 	ls_tcp_retransmit(nif, c, now);
+}
+
+void ls_tcp_bh_timeout(struct ls_tcp_conn *c)
+{
+	size_t flight = c->snd_nxt - c->snd_una - (c->fin_sent ? 1u : 0u);
+
+	if (c->bh_mss != 0) {
+		/* Small segments vanish too: size is not the problem. */
+		if (c->retries >= LS_TCP_BH_GIVE_UP) {
+			c->mss = c->bh_mss;
+			c->bh_mss = 0;
+		}
+		return;
+	}
+	if (c->retries != LS_TCP_BH_TRY || c->snd_wnd == 0 ||
+	    c->mss <= MIN_PMTU_MSS || flight <= MIN_PMTU_MSS)
+		return;
+	c->bh_mss = c->mss;
+	c->mss = MIN_PMTU_MSS;
+}
+
+void ls_tcp_bh_ack(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
+{
+	if (c->bh_mss == 0)
+		return;
+	/* The small segment got through: probe upwards from here. */
+	c->probe_bad = c->bh_mss;
+	c->probe_hint = 0;
+	c->bh_mss = 0;
+	ls_tcp_pmtu_lower(nif, c->ip, c->mss, now);
+	wait_for(c, now, LS_TCP_PROBE_GAP);
 }

@@ -304,6 +304,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			if (c->probe_size != 0 &&
 			    !SEQ_LT(ack, c->probe_seq + c->probe_size))
 				ls_tcp_probe_ok(nif, c, now);
+			ls_tcp_bh_ack(nif, c, now);
 			if (ls_tcp_cc_ack(c, (unsigned int)freed))
 				ls_tcp_retransmit(nif, c, now);
 		} else if (ack == c->snd_una && dlen == 0 && !fin &&

@@ -532,6 +532,52 @@ static void test_probe(void)
 	CHECK(conn->recovery == LS_TCP_REC_FAST && conn->cwnd < cwnd);
 }
 
+/* 8192 bytes in flight at MSS 1460; returns after count timeouts. */
+static uint32_t open_stuck(int count)
+{
+	uint32_t n = open_big();
+
+	conn->peer_mss = 1460;
+	while (count-- > 0) {
+		sent_count = 0;
+		ls_tcp_tick(&nif, conn->timer + conn->rto);
+	}
+	return n;
+}
+
+static void test_black_hole(void)
+{
+	uint32_t n;
+	int i;
+
+	n = open_stuck(1);
+	CHECK(conn->mss == 1460 && first_len == 1460);
+	n = open_stuck(2);
+	CHECK(conn->mss == 536 && first_len == 536 && conn->cwnd == 536);
+	/* It gets through: a black hole. */
+	ack_to(n + 536, 5000);
+	CHECK(conn->bh_mss == 0 && conn->probe_bad == 1460);
+	CHECK(ls_tcp_pmtu_mss(&nif, peer_ip, 1460) == 536);
+	ack_to(conn->snd_nxt, 5010);
+	CHECK(ls_tcp_probe_next(conn, 5010 + LS_TCP_PROBE_GAP) == 998);
+
+	/* Nothing gets through: an outage, not the size. */
+	open_stuck(4);
+	CHECK(conn->mss == 536);
+	ls_tcp_tick(&nif, conn->timer + conn->rto);
+	CHECK(conn->mss == 1460 && conn->bh_mss == 0);
+	CHECK(ls_tcp_pmtu_mss(&nif, peer_ip, 1460) == 1460);
+
+	/* Small segments are not suspected. */
+	reset();
+	n = open_conn();
+	conn->mss = 1460;
+	ls_tcp_send(&nif, conn, bulk, 500, 10);
+	for (i = 0; i < 3; i++)
+		ls_tcp_tick(&nif, conn->timer + conn->rto);
+	CHECK(conn->mss == 1460 && conn->bh_mss == 0);
+}
+
 int main(void)
 {
 	uint32_t n;
@@ -905,6 +951,7 @@ int main(void)
 	test_frag_needed();
 	test_pmtu_cache();
 	test_probe();
+	test_black_hole();
 	test_window();
 	test_timeout();
 	test_fast_recovery();

@@ -22,6 +22,9 @@
 
 #define PSEUDO_LEN 12
 
+/* Path MTU handling never takes the MSS below this. */
+#define MIN_PMTU_MSS 536
+
 #define LS_TCP_REC_NONE	   0
 #define LS_TCP_REC_TIMEOUT 1
 #define LS_TCP_REC_FAST	   2
@@ -68,6 +71,12 @@ void ls_tcp_probe_cancel(struct ls_tcp_conn *c, ls_time_t now);
  */
 void ls_tcp_probe_lost(struct ls_netif *nif, struct ls_tcp_conn *c,
 		       ls_time_t now);
+/*
+ * Black hole detection, for paths that drop large packets silently.
+ * Call on each timeout before resending, and when new data is acked.
+ */
+void ls_tcp_bh_timeout(struct ls_tcp_conn *c);
+void ls_tcp_bh_ack(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now);
 /* Remember that no more than mss fits on the way to ip. */
 void ls_tcp_pmtu_lower(struct ls_netif *nif, const unsigned char *ip,
 		       unsigned int mss, ls_time_t now);

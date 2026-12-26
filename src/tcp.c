@@ -280,6 +280,8 @@ void ls_tcp_tick(struct ls_netif *nif, ls_time_t now)
 		c->retries++;
 		c->rto = c->rto * 2 < LS_TCP_MAX_RTO ? c->rto * 2
 						     : LS_TCP_MAX_RTO;
+		/* First, so that the window below uses the new size. */
+		ls_tcp_bh_timeout(c);
 		/* An unanswered window probe is not a sign of congestion. */
 		if (c->state != LS_TCP_SYN_SENT &&
 		    c->state != LS_TCP_SYN_RCVD && c->snd_wnd != 0 &&
@@ -288,9 +290,6 @@ void ls_tcp_tick(struct ls_netif *nif, ls_time_t now)
 		ls_tcp_retransmit(nif, c, now);
 	}
 }
-
-/* The smallest MSS an ICMP message can give a connection. */
-#define MIN_PMTU_MSS 536
 
 /*
  * RFC 1191.  Anyone can forge ICMP, so the quoted segment must be one of

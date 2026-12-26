@@ -229,11 +229,11 @@ Not in 0.06
 Black hole detection (no version yet)
 =====================================
 
-  [ ] After 2 timeouts in a row on a segment larger than 536, with the
+  [x] After 2 timeouts in a row on a segment larger than 536, with the
       peer's window open, drop the MSS to 536 on trial
-  [ ] Small segment acknowledged: remember 536, record the old size as
+  [x] Small segment acknowledged: remember 536, record the old size as
       failed and let probing search upwards
-  [ ] Still no answer after 5 timeouts: restore the old MSS
-  [ ] Unit tests: a black hole, an outage and a small segment
-  [ ] Live test: the MSS recovers with "fragmentation needed" blocked
-  [ ] Update README
+  [x] Still no answer after 5 timeouts: restore the old MSS
+  [x] Unit tests: a black hole, an outage and a small segment
+  [x] Live test: the MSS recovers with "fragmentation needed" blocked
+  [x] Update README
