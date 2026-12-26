@@ -10,3 +10,10 @@ tests/test_siphash
 __pycache__/
 tests/test_dns
 tests/test_resolver
+fuzz/fuzz_ether
+fuzz/fuzz_dns
+fuzz/corpus_*/
+fuzz/crash-*
+fuzz/leak-*
+fuzz/oom-*
+fuzz/timeout-*

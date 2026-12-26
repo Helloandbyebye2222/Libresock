@@ -245,10 +245,10 @@ libresock 0.07 checklist
 Each finished step is ticked here, then committed and pushed.
 
 Step 1: Fuzzing and CI
-  [ ] libFuzzer target for Ethernet input (ARP, IPv4, ICMP, UDP, TCP),
+  [x] libFuzzer target for Ethernet input (ARP, IPv4, ICMP, UDP, TCP),
       fixing up checksums and starting from an open TCP connection
-  [ ] libFuzzer target for DNS replies
-  [ ] make fuzz (needs clang)
+  [x] libFuzzer target for DNS replies
+  [x] make fuzz (needs clang)
   [ ] GitHub Actions: gcc, clang, sanitizers, format-check and a short
       fuzz run on every push and pull request
   [ ] Done when: the CI run passes

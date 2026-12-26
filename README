@@ -54,6 +54,8 @@ You need a C compiler, make and the Linux kernel headers.
 
   make          build libresock.a and libresockd
   make check    run the tests
+  make fuzz     fuzz the input parsers (needs clang); FUZZ_TIME sets
+                the seconds for each target
   make clean    remove build output
 
 The code is formatted with clang-format, using the rules in

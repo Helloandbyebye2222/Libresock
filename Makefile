@@ -7,7 +7,7 @@ AR       = ar
 CFLAGS   = -std=gnu89 -Wall -Wextra -Wdeclaration-after-statement -g
 CPPFLAGS = -Iinclude
 CLANG_FORMAT = clang-format
-FORMAT_SRCS  = $(wildcard include/libresock/*.h src/*.[ch] apps/*.c tests/*.c)
+FORMAT_SRCS  = $(wildcard include/libresock/*.h src/*.[ch] apps/*.c tests/*.c fuzz/*.c)
 
 LIB      = libresock.a
 DAEMON   = libresockd
@@ -53,6 +53,26 @@ check: $(TESTS)
 	./tests/test_dns
 	./tests/test_resolver
 
+# libFuzzer targets, built from the sources so that all of it is
+# instrumented.
+FUZZ_CC     = clang
+FUZZ_CFLAGS = -std=gnu89 -Wall -Wextra -g -O1 \
+	      -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all
+# seconds for each target
+FUZZ_TIME   = 30
+FUZZERS     = fuzz/fuzz_ether fuzz/fuzz_dns
+LIBSRCS     = $(LIBOBJS:.o=.c)
+
+$(FUZZERS): %: %.c $(LIBSRCS) $(HEADERS)
+	$(FUZZ_CC) $(FUZZ_CFLAGS) $(CPPFLAGS) -Isrc -o $@ $< $(LIBSRCS)
+
+fuzz: $(FUZZERS)
+	mkdir -p fuzz/corpus_ether fuzz/corpus_dns
+	./fuzz/fuzz_ether -max_len=4096 -max_total_time=$(FUZZ_TIME) \
+		-artifact_prefix=fuzz/ fuzz/corpus_ether fuzz/seeds_ether
+	./fuzz/fuzz_dns -max_len=512 -max_total_time=$(FUZZ_TIME) \
+		-artifact_prefix=fuzz/ fuzz/corpus_dns
+
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_SRCS)
 
@@ -60,6 +80,6 @@ format-check:
 	$(CLANG_FORMAT) --dry-run -Werror $(FORMAT_SRCS)
 
 clean:
-	rm -f src/*.o apps/*.o tests/*.o $(LIB) $(DAEMON) $(TESTS)
+	rm -f src/*.o apps/*.o tests/*.o $(LIB) $(DAEMON) $(TESTS) $(FUZZERS)
 
-.PHONY: all check format format-check clean
+.PHONY: all check fuzz format format-check clean
