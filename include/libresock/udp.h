@@ -12,7 +12,7 @@
 
 #define LS_IP_P_UDP	17
 #define LS_UDP_HDR_LEN	8
-#define LS_UDP_MAX_DATA 1472 /* no fragmentation yet */
+#define LS_UDP_MAX_DATA 65507 /* sent in fragments if need be */
 #define LS_UDP_PORTS	16
 
 struct ls_netif;

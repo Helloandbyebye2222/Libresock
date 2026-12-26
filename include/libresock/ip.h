@@ -32,7 +32,8 @@ const unsigned char *ls_ip_next_hop(const struct ls_netif *nif,
 /*
  * Send payload to dst.  255.255.255.255 is broadcast without ARP, and is
  * the only destination while our address is 0.0.0.0.  Returns 0, or -1 on
- * error.  If there is no route, nothing is sent.  If the next hop's MAC
+ * error.  A payload too long for one packet is sent as fragments, except
+ * to the broadcast address.  If there is no route, nothing is sent.  If the next hop's MAC
  * address is unknown, the packet is held until ARP answers (see
  * ls_arp_hold) and 0 is returned, or -1 if it could not be held.
  */

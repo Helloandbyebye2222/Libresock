@@ -24,7 +24,7 @@
 void ls_icmp_input(struct ls_netif *nif, const unsigned char *src,
 		   const unsigned char *msg, size_t len, ls_time_t now)
 {
-	unsigned char reply[LS_ETH_MTU - LS_IP_HDR_LEN];
+	unsigned char reply[LS_IP_MAX_DATA];
 	unsigned int sum;
 
 	if (len < ICMP_HDR_LEN || len > sizeof(reply))

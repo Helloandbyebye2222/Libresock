@@ -110,6 +110,9 @@ void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 	}
 }
 
+/* The data carried by each fragment but the last: whole 8-byte blocks. */
+#define FRAG_DATA (LS_ETH_MTU - LS_IP_HDR_LEN)
+
 int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
 		 unsigned int proto, const unsigned char *payload, size_t len,
 		 ls_time_t now)
@@ -117,14 +120,19 @@ int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
 	static const unsigned char bcast[LS_ETH_ALEN] = { 0xff, 0xff, 0xff,
 							  0xff, 0xff, 0xff };
 	unsigned char pkt[LS_ETH_MTU];
-	const unsigned char *mac, *hop;
-	unsigned int sum;
-	size_t total;
+	const unsigned char *mac, *hop = NULL;
+	unsigned int sum, id, frag;
+	size_t off = 0, n, total;
+	int count, err;
 
-	if (len > LS_ETH_MTU - LS_IP_HDR_LEN)
+	if (len > LS_IP_MAX_DATA)
 		return -1;
+	count = len > FRAG_DATA ? (int)((len + FRAG_DATA - 1) / FRAG_DATA) : 1;
 
 	if (ip_broadcast(dst)) {
+		/* We do not reassemble broadcasts, so send none in parts. */
+		if (count > 1)
+			return -1;
 		mac = bcast;
 	} else {
 		/* Without an address we can only broadcast. */
@@ -134,23 +142,44 @@ int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
 		if (hop == NULL)
 			return -1;
 		mac = ls_arp_resolve(nif, hop, now);
+		/* Hold all the fragments or none. */
+		if (mac == NULL && count > 1 &&
+		    ls_arp_room(nif, hop, count, now) != 0)
+			return -1;
 	}
 
-	total = LS_IP_HDR_LEN + len;
-	memset(pkt, 0, LS_IP_HDR_LEN);
-	pkt[0] = 0x45; /* version 4, five header words */
-	put16(pkt + 2, (unsigned int)total);
-	put16(pkt + 4, nif->ip_id++);
-	pkt[6] = 0x40; /* don't fragment */
-	pkt[8] = IP_TTL;
-	pkt[9] = (unsigned char)proto;
-	memcpy(pkt + 12, nif->ip, 4);
-	memcpy(pkt + 16, dst, 4);
-	sum = ls_checksum(pkt, LS_IP_HDR_LEN);
-	put16(pkt + 10, sum);
-	memcpy(pkt + LS_IP_HDR_LEN, payload, len);
+	id = nif->ip_id++;
+	do {
+		n = len - off < FRAG_DATA ? len - off : FRAG_DATA;
+		total = LS_IP_HDR_LEN + n;
+		if (count == 1)
+			frag = 0x4000; /* don't fragment */
+		else
+			frag = (unsigned int)(off / 8) |
+			       (off + n < len ? 0x2000 : 0); /* more */
 
-	if (mac == NULL)
-		return ls_arp_hold(nif, hop, pkt, total, now);
-	return ls_ether_output(nif, mac, LS_ETH_P_IP, pkt, total);
+		memset(pkt, 0, LS_IP_HDR_LEN);
+		pkt[0] = 0x45; /* version 4, five header words */
+		put16(pkt + 2, (unsigned int)total);
+		put16(pkt + 4, id);
+		put16(pkt + 6, frag);
+		pkt[8] = IP_TTL;
+		pkt[9] = (unsigned char)proto;
+		memcpy(pkt + 12, nif->ip, 4);
+		memcpy(pkt + 16, dst, 4);
+		sum = ls_checksum(pkt, LS_IP_HDR_LEN);
+		put16(pkt + 10, sum);
+		if (n)
+			memcpy(pkt + LS_IP_HDR_LEN, payload + off, n);
+
+		if (mac == NULL)
+			err = ls_arp_hold(nif, hop, pkt, total, now);
+		else
+			err = ls_ether_output(nif, mac, LS_ETH_P_IP, pkt,
+					      total);
+		if (err != 0)
+			return -1;
+		off += n;
+	} while (off < len);
+	return 0;
 }

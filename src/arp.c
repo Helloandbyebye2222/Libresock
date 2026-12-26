@@ -108,6 +108,31 @@ static void drop_stale(struct ls_arp_cache *c, ls_time_t now)
 			i++;
 }
 
+static int held_for(const struct ls_arp_cache *c, const unsigned char *ip)
+{
+	int i, n = 0;
+
+	for (i = 0; i < c->pending_count; i++)
+		n += memcmp(c->pending[i].hop, ip, 4) == 0;
+	return n;
+}
+
+int ls_arp_room(struct ls_netif *nif, const unsigned char *ip, int count,
+		ls_time_t now)
+{
+	struct ls_arp_cache *c = &nif->arp;
+	int same;
+
+	drop_stale(c, now);
+	same = held_for(c, ip);
+	if (same + count <= LS_ARP_PER_HOP &&
+	    c->pending_count + count <= LS_ARP_PENDING)
+		return 0;
+	if (same == 0)
+		ls_arp_request(nif, ip);
+	return -1;
+}
+
 int ls_arp_hold(struct ls_netif *nif, const unsigned char *ip,
 		const unsigned char *pkt, size_t len, ls_time_t now)
 {

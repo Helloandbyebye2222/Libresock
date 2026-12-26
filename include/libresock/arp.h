@@ -16,8 +16,9 @@
 #define LS_ARP_REFRESH	  30000	 /* ask again this long before expiry */
 #define LS_ARP_RETRY	  1000	 /* between requests for one address */
 #define LS_ARP_HOLD	  3000	 /* how long a packet waits for a reply */
-#define LS_ARP_PENDING	  8	 /* packets held in all */
-#define LS_ARP_PER_HOP	  3	 /* and for one next hop */
+/* Enough for the 45 fragments of the largest datagram, and a few more. */
+#define LS_ARP_PENDING	  48 /* packets held in all */
+#define LS_ARP_PER_HOP	  45 /* and for one next hop */
 #define LS_ARP_MAX_PACKET 1500
 
 struct ls_arp_entry {
@@ -69,6 +70,13 @@ const unsigned char *ls_arp_resolve(struct ls_netif *nif,
  */
 int ls_arp_hold(struct ls_netif *nif, const unsigned char *ip,
 		const unsigned char *pkt, size_t len, ls_time_t now);
+
+/*
+ * Can count more packets be held for ip?  Returns 0, or -1, after asking
+ * for ip if nothing is waiting for it yet.
+ */
+int ls_arp_room(struct ls_netif *nif, const unsigned char *ip, int count,
+		ls_time_t now);
 
 /* Repeat requests for held packets and drop those that waited too long. */
 void ls_arp_tick(struct ls_netif *nif, ls_time_t now);

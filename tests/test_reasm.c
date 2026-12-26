@@ -107,6 +107,121 @@ static void frag(unsigned int id, size_t off, size_t len, unsigned int more)
 	frag_to(our_ip, id, off, len, more, 1);
 }
 
+static unsigned char wire[64][LS_ETH_HDR_LEN + LS_ETH_MTU];
+static size_t wire_len[64];
+static int wired;
+
+static int keep_xmit(void *ctx, const unsigned char *frame, size_t len)
+{
+	(void)ctx;
+	if (get16(frame + 12) == LS_ETH_P_IP && wired < 64) {
+		memcpy(wire[wired], frame, len);
+		wire_len[wired++] = len;
+	}
+	return 0;
+}
+
+/* Send len bytes of UDP data from the peer and feed the frames to us. */
+static void trip(size_t len, int frames, int resolved)
+{
+	static struct ls_netif peer;
+	static unsigned char arp[42];
+	int i;
+
+	reset((unsigned int)len + 8);
+	ls_netif_init(&peer, peer_mac, peer_ip, keep_xmit, NULL);
+	wired = 0;
+	memset(arp, 0, sizeof(arp));
+	memcpy(arp, peer_mac, 6);
+	memcpy(arp + 6, our_mac, 6);
+	put16(arp + 12, LS_ETH_P_ARP);
+	memcpy(arp + 14, "\0\1\10\0\6\4\0\2", 8);
+	memcpy(arp + 22, our_mac, 6);
+	memcpy(arp + 28, our_ip, 4);
+	memcpy(arp + 38, peer_ip, 4);
+	/* The reply creates the entry, or releases the held frames. */
+	if (resolved)
+		ls_ether_input(&peer, arp, sizeof(arp), 1);
+	CHECK(ls_udp_send(&peer, our_ip, 4000, 7, data + 8, len, 1) == 0);
+	if (!resolved) {
+		CHECK(wired == 0 && peer.arp.pending_count == frames);
+		ls_ether_input(&peer, arp, sizeof(arp), 2);
+	}
+	CHECK(wired == frames);
+	for (i = 0; i < wired; i++) {
+		const unsigned char *ip = wire[i] + 14;
+		unsigned int f = get16(ip + 6);
+
+		CHECK(ls_checksum(ip, 20) == 0);
+		CHECK(get16(ip + 4) == get16(wire[0] + 18));
+		if (frames == 1)
+			CHECK(f == 0x4000);
+		else
+			CHECK(f == ((unsigned int)(i * 185) |
+				    (i + 1 < frames ? MF : 0)));
+		ls_ether_input(&nif, wire[i], wire_len[i], 3);
+	}
+	CHECK(got == 1 && got_len == len && got_right);
+}
+
+static void test_send(void)
+{
+	static struct ls_netif peer;
+	static const unsigned char all[4] = { 255, 255, 255, 255 };
+	int i;
+
+	trip(0, 1, 1);
+	trip(1472, 1, 1);
+	trip(1473, 2, 1);
+	trip(2952, 2, 1);
+	trip(2953, 3, 1);
+	trip(LS_UDP_MAX_DATA, 45, 1);
+	/* Held for ARP, all of them. */
+	trip(LS_UDP_MAX_DATA, 45, 0);
+
+	/* No room for all: none is held, and the address is asked for. */
+	ls_netif_init(&peer, peer_mac, peer_ip, fake_xmit, NULL);
+	for (i = 0; i < 4; i++)
+		CHECK(ls_udp_send(&peer, our_ip, 4000, 7, data, 1, 1) == 0);
+	CHECK(ls_udp_send(&peer, our_ip, 4000, 7, data, LS_UDP_MAX_DATA, 1) ==
+	      -1);
+	CHECK(peer.arp.pending_count == 4);
+
+	/* Never in parts to everyone. */
+	sent_count = 0;
+	CHECK(ls_udp_send(&peer, all, 4000, 7, data, 1473, 1) == -1);
+	CHECK(sent_count == 0);
+}
+
+/* An echo request of 4000 bytes, in parts, gets its reply in parts. */
+static void test_echo(void)
+{
+	static unsigned char msg[4008];
+	static struct ls_netif peer;
+	int i;
+
+	reset(1400);
+	ls_netif_init(&peer, peer_mac, peer_ip, keep_xmit, NULL);
+	wired = 0;
+	for (i = 0; i < 4008; i++)
+		msg[i] = (unsigned char)i;
+	msg[0] = 8;
+	msg[1] = msg[2] = msg[3] = 0;
+	put16(msg + 2, ls_checksum(msg, sizeof(msg)));
+	/* Both ends already know each other. */
+	nif.arp.entry[0].used = peer.arp.entry[0].used = 1;
+	memcpy(nif.arp.entry[0].ip, peer_ip, 4);
+	memcpy(nif.arp.entry[0].mac, peer_mac, 6);
+	memcpy(peer.arp.entry[0].ip, our_ip, 4);
+	memcpy(peer.arp.entry[0].mac, our_mac, 6);
+	CHECK(ls_ip_output(&peer, our_ip, 1, msg, sizeof(msg), 1) == 0);
+	CHECK(wired == 3);
+	for (i = 0; i < 3; i++)
+		ls_ether_input(&nif, wire[i], wire_len[i], 1);
+	/* The last frame of the reply is what fake_xmit kept. */
+	CHECK(sent_count == 3 && get16(sent + 20) == 370);
+}
+
 static void test_order(void)
 {
 	reset(1400);
@@ -175,12 +290,12 @@ static void test_limits(void)
 	frag(1, 65512, 8, 0);
 	CHECK(!nif.reasm[0].used);
 
-	/* The largest: taken whole, though UDP then refuses its size. */
+	/* The largest datagram. */
 	reset(65515);
 	for (off = 0; off < 64000; off += 1480)
 		frag(1, off, 1480, MF);
 	frag(1, off, 65515 - off, 0);
-	CHECK(!nif.reasm[0].used && sent_count == 0);
+	CHECK(got == 1 && got_len == LS_UDP_MAX_DATA && got_right);
 
 	/* Only to our own address. */
 	reset(1400);
@@ -232,6 +347,8 @@ int main(void)
 	test_limits();
 	test_slots();
 	test_timeout();
+	test_send();
+	test_echo();
 	if (bad)
 		return 1;
 	printf("test_reasm: ok\n");
