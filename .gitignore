@@ -9,3 +9,4 @@ tests/test_tcp
 tests/test_siphash
 __pycache__/
 tests/test_dns
+tests/test_resolver

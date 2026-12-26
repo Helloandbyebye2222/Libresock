@@ -126,17 +126,17 @@ Step 1: DNS messages
   [x] Done when: the tests pass, also under AddressSanitizer
 
 Step 2: Resolver
-  [ ] ls_dns_init with a server address and 16 random bytes
-  [ ] ls_dns_resolve with a callback, and ls_dns_tick
-  [ ] Unpredictable query ID and source port
-  [ ] Small cache of answers that expire with their TTL
-  [ ] Tests for cache hits, expiry and a full cache
-  [ ] Accept only replies matching server, port, ID and question
-  [ ] Retry and time out (the first query is lost while ARP resolves)
-  [ ] Errors: no such name, no address, server failure, truncated
+  [x] ls_dns_init with a server address and 16 random bytes
+  [x] ls_dns_resolve with a callback, and ls_dns_tick
+  [x] Unpredictable query ID and source port
+  [x] Small cache of answers that expire with their TTL
+  [x] Tests for cache hits, expiry and a full cache
+  [x] Accept only replies matching server, port, ID and question
+  [x] Retry and time out (the first query is lost while ARP resolves)
+  [x] Errors: no such name, no address, server failure, truncated
       reply, timeout
-  [ ] Tests for retry, timeout and forged replies
-  [ ] Done when: the tests pass and lookups survive simulated loss
+  [x] Tests for retry, timeout and forged replies
+  [x] Done when: the tests pass and lookups survive simulated loss
 
 Step 3: libresockd
   [ ] -d server option

@@ -1,5 +1,5 @@
 /*
- * libresock - DNS messages (RFC 1035)
+ * libresock - DNS messages (RFC 1035) and a stub resolver
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (C) 2026 Alexander
@@ -9,6 +9,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
+
+#include "libresock/time.h"
 
 #define LS_DNS_PORT      53
 #define LS_DNS_MAX_NAME  253	/* text form, without a trailing dot */
@@ -20,7 +22,8 @@ enum ls_dns_status {
 	LS_DNS_NO_NAME,		/* the name does not exist */
 	LS_DNS_NO_ADDRESS,	/* the name has no A record */
 	LS_DNS_SERVER_FAILURE,
-	LS_DNS_TRUNCATED	/* too long for a UDP reply */
+	LS_DNS_TRUNCATED,	/* too long for a UDP reply */
+	LS_DNS_TIMEOUT		/* the server did not answer */
 };
 
 struct ls_dns_answer {
@@ -42,5 +45,69 @@ int ls_dns_build_query(unsigned char *buf, size_t size, unsigned int id,
 enum ls_dns_status ls_dns_parse_reply(const unsigned char *msg, size_t len,
 				      unsigned int id, const char *name,
 				      struct ls_dns_answer *answer);
+
+#define LS_DNS_QUERIES  4	/* lookups that can be pending at once */
+#define LS_DNS_CACHE    8
+#define LS_DNS_TIMEOUT_MS 7000
+#define LS_DNS_MAX_TTL  86400	/* seconds a cached answer is kept */
+
+struct ls_netif;
+struct ls_dns;
+
+/*
+ * The result of a lookup.  name is in lower case without a trailing dot.
+ * ip is NULL unless status is LS_DNS_OK.  Both are only valid during the
+ * call, which may start another lookup.
+ */
+typedef void (*ls_dns_handler)(struct ls_netif *nif, const char *name,
+			       enum ls_dns_status status,
+			       const unsigned char *ip, ls_time_t now,
+			       void *ctx);
+
+struct ls_dns_query {
+	struct ls_dns *dns;
+	ls_dns_handler done;	/* NULL means the slot is free */
+	void *ctx;
+	char name[LS_DNS_MAX_NAME + 1];
+	unsigned int port;	/* 0: answered from the cache */
+	unsigned int id;
+	int sends;
+	ls_time_t started, next_send;
+	unsigned char ip[4];	/* the cached answer */
+};
+
+struct ls_dns_entry {
+	char name[LS_DNS_MAX_NAME + 1];	/* empty means unused */
+	unsigned char ip[4];
+	ls_time_t expires;
+};
+
+struct ls_dns {
+	struct ls_netif *nif;
+	unsigned char server[4];
+	unsigned char secret[16];
+	uint64_t counter;
+	struct ls_dns_query query[LS_DNS_QUERIES];
+	struct ls_dns_entry cache[LS_DNS_CACHE];
+};
+
+/*
+ * Use the DNS server at server, reached through nif.  secret is 16 random
+ * bytes.  Set up the route first.  dns must stay alive as long as nif is
+ * in use.  Returns 0, or -1 if the server cannot be reached.
+ */
+int ls_dns_init(struct ls_dns *dns, struct ls_netif *nif,
+		const unsigned char *server, const unsigned char *secret);
+
+/*
+ * Look up the address of name.  Returns 0, and done is then called once,
+ * from ls_dns_tick or while input is handled, never from here.  Returns
+ * -1 if the name is invalid or no query slot or port is free.
+ */
+int ls_dns_resolve(struct ls_dns *dns, const char *name,
+		   ls_dns_handler done, void *ctx, ls_time_t now);
+
+/* Send and retry queries and deliver results.  Call every 100 ms or so. */
+void ls_dns_tick(struct ls_dns *dns, ls_time_t now);
 
 #endif
