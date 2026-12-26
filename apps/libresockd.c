@@ -150,6 +150,20 @@ static void send_bulk(struct ls_netif *nif, struct ls_tcp_conn *c,
 	ls_tcp_close(nif, c, now);
 }
 
+static const char *tcp_error(enum ls_tcp_error error)
+{
+	switch (error) {
+	case LS_TCP_REFUSED:
+		return "refused";
+	case LS_TCP_TIMED_OUT:
+		return "timed out";
+	case LS_TCP_RESET:
+		return "reset";
+	default:
+		return "closed";
+	}
+}
+
 /* The -c demo: send a line, print the replies until the peer closes. */
 static void tcp_client(struct ls_netif *nif, struct ls_tcp_conn *c,
 		       enum ls_tcp_event event, ls_time_t now, void *ctx)
@@ -171,10 +185,7 @@ static void tcp_client(struct ls_netif *nif, struct ls_tcp_conn *c,
 		return;
 	}
 	if (event == LS_TCP_CLOSED) {
-		tcp_log(c, c->error == LS_TCP_REFUSED	  ? "refused"
-			   : c->error == LS_TCP_TIMED_OUT ? "timed out"
-			   : c->error == LS_TCP_RESET	  ? "reset"
-							  : "closed");
+		tcp_log(c, tcp_error(c->error));
 		return;
 	}
 	if (event == LS_TCP_SENT)
@@ -279,6 +290,15 @@ static int parse_ip(const char *s, unsigned char *ip)
 	return 0;
 }
 
+/* The address given to an option; complains if it is not one. */
+static int parse_ip_option(const char *what, const char *val, unsigned char *ip)
+{
+	if (parse_ip(val, ip) == 0)
+		return 0;
+	fprintf(stderr, "libresockd: bad %s %s\n", what, val);
+	return -1;
+}
+
 /* Parse "a.b.c.d:port".  Returns 0 or -1. */
 static int parse_target(const char *s, unsigned char *ip, unsigned int *port)
 {
@@ -365,24 +385,15 @@ int main(int argc, char **argv)
 				return 2;
 			}
 		} else if (strcmp(opt, "-d") == 0) {
-			if (parse_ip(val, server) != 0) {
-				fprintf(stderr, "libresockd: bad server %s\n",
-					val);
+			if (parse_ip_option("server", val, server) != 0)
 				return 2;
-			}
 			have_server = 1;
 		} else if (strcmp(opt, "-m") == 0) {
-			if (parse_ip(val, netmask) != 0) {
-				fprintf(stderr, "libresockd: bad netmask %s\n",
-					val);
+			if (parse_ip_option("netmask", val, netmask) != 0)
 				return 2;
-			}
 		} else if (strcmp(opt, "-g") == 0) {
-			if (parse_ip(val, gateway) != 0) {
-				fprintf(stderr, "libresockd: bad gateway %s\n",
-					val);
+			if (parse_ip_option("gateway", val, gateway) != 0)
 				return 2;
-			}
 		} else {
 			goto usage;
 		}
