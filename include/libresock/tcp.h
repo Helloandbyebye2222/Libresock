@@ -97,6 +97,10 @@ struct ls_tcp_conn {
 	unsigned int snd_wnd;		/* the peer's window */
 	unsigned int max_wnd;		/* the largest it has offered */
 	int fin_pending, fin_sent, dupacks;
+	/* Congestion control (RFC 5681), in bytes. */
+	unsigned int cwnd, ssthresh;
+	unsigned int syn_tx;		/* times our SYN left */
+	ls_time_t last_send;		/* when data was last sent */
 	size_t snd_len, rcv_len;	/* bytes held in the buffers */
 	int ooo_count;
 	struct ls_tcp_range ooo[LS_TCP_OOO];

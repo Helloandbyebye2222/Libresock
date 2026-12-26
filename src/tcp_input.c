@@ -124,6 +124,7 @@ static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
 	c->snd_wl1 = seq;
 	c->snd_wl2 = ack;
 	c->retries = 0;
+	ls_tcp_cc_init(c);
 	ls_tcp_rtt_end(c, now);
 	ls_tcp_send_ack(nif, c, now);
 	c->handler(nif, c, LS_TCP_CONNECTED, now, c->ctx);
@@ -273,6 +274,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 		c->snd_wl1 = seq;
 		c->snd_wl2 = ack;
 		c->retries = 0;
+		ls_tcp_cc_init(c);
 		ls_tcp_rtt_end(c, now);
 		c->handler(nif, c, LS_TCP_ACCEPT, now, c->ctx);
 	} else {
@@ -295,6 +297,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			c->timer = now;
 			c->retries = 0;
 			c->dupacks = 0;
+			ls_tcp_cc_ack(c, (unsigned int)freed);
 			ls_tcp_rtt_end(c, now);
 		} else if (ack == c->snd_una && dlen == 0 && !fin &&
 			   window == c->snd_wnd && c->snd_una != c->snd_nxt) {

@@ -98,6 +98,7 @@ void ls_tcp_send_synack(struct ls_netif *nif, struct ls_tcp_conn *c,
 			ls_time_t now)
 {
 	c->timer = now;
+	c->syn_tx++;
 	segment(nif, c, c->snd_una, SYN | ACK, NULL, 0, now);
 }
 
@@ -113,6 +114,8 @@ void ls_tcp_send_syn(struct ls_netif *nif, struct ls_tcp_conn *c,
 		      LS_TCP_WINDOW, NULL, 0, now) != 0) {
 		c->rto = LS_TCP_MIN_RTO;
 		c->rtt_timing = 0;
+	} else {
+		c->syn_tx++;
 	}
 }
 
@@ -161,22 +164,28 @@ void ls_tcp_rtt_end(struct ls_tcp_conn *c, ls_time_t now)
 /* Send as much new data, and then the FIN, as the peer allows. */
 void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
-	size_t off, n;
+	size_t off, n, wnd, want;
 	int idle;
 
 	if (c->state == LS_TCP_SYN_SENT || c->state == LS_TCP_SYN_RCVD ||
 	    c->fin_sent)
 		return;
 	idle = c->snd_una == c->snd_nxt;
+	if (idle && c->snd_len > 0)
+		ls_tcp_cc_idle(c, now);
 	for (;;) {
 		off = in_flight(c);
-		if (off >= c->snd_len || off >= c->snd_wnd)
+		wnd = c->cwnd < c->snd_wnd ? c->cwnd : c->snd_wnd;
+		if (off >= c->snd_len || off >= wnd)
 			break;
-		n = c->snd_len - off;
-		if (n > c->snd_wnd - off)
-			n = c->snd_wnd - off;
-		if (n > c->mss)
-			n = c->mss;
+		want = c->snd_len - off;
+		if (want > c->mss)
+			want = c->mss;
+		n = wnd - off < want ? wnd - off : want;
+		/* Do not cut a segment short just to fill cwnd. */
+		if (n < want && off > 0 && c->cwnd < c->snd_wnd)
+			break;
+		c->last_send = now;
 		segment(nif, c, c->snd_nxt, ACK | PSH, c->sndbuf + off, n, now);
 		c->snd_nxt += (uint32_t)n;
 		ls_tcp_rtt_begin(c, c->snd_nxt, now);

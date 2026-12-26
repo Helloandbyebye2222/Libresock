@@ -144,6 +144,61 @@ static uint32_t open_conn(void)
 	return next;
 }
 
+static const unsigned char bulk[LS_TCP_SNDBUF];
+
+/* A connection (MSS 536) with a full send buffer. */
+static uint32_t open_full(void)
+{
+	uint32_t n;
+
+	reset();
+	n = open_conn();
+	sent_count = 0;
+	ls_tcp_send(&nif, conn, bulk, sizeof(bulk), 10);
+	return n;
+}
+
+static void ack_to(uint32_t ack, ls_time_t now)
+{
+	sent_count = 0;
+	feed(9, 1001, ack, ACK, 0, 0, now);
+}
+
+static void test_window(void)
+{
+	uint32_t n;
+	unsigned int w;
+
+	/* Slow start: one more segment for each one acknowledged. */
+	n = open_full();
+	CHECK(conn->cwnd == 4 * 536 && sent_count == 4);
+	ack_to(n + 536, 20);
+	CHECK(conn->cwnd == 5 * 536 && sent_count == 2);
+
+	/* Congestion avoidance: about one segment per window. */
+	conn->ssthresh = conn->cwnd;
+	w = conn->cwnd;
+	ack_to(n + 1072, 30);
+	CHECK(conn->cwnd == w + 536 * 536 / w);
+
+	/* A pause longer than the timeout shrinks the window. */
+	reset();
+	n = open_conn();
+	ls_tcp_send(&nif, conn, bulk, 10, 10);
+	feed(9, 1001, n + 10, ACK, 0, 0, 20);
+	conn->cwnd = 8000;
+	ls_tcp_send(&nif, conn, bulk, 10, 100000);
+	CHECK(conn->cwnd == 4 * 536);
+
+	/* A repeated SYN-ACK: start with one segment. */
+	reset();
+	feed(9, 1000, 0, SYN, 0, 0, 0);
+	n = S_SEQ + 1;
+	feed(9, 1000, 0, SYN, 0, 0, 0);
+	feed(9, 1001, n, ACK, 0, 0, 0);
+	CHECK(conn->cwnd == 536);
+}
+
 int main(void)
 {
 	uint32_t n;
@@ -492,7 +547,8 @@ int main(void)
 		CHECK(sent_count > 5 && conn->state == LS_TCP_ESTABLISHED);
 		window = 8192;
 		feed(9, 1001, n + 1, ACK, 0, 0, 500000);
-		CHECK(conn->snd_nxt == n + LS_TCP_SNDBUF);
+		/* It opens: cwnd now limits what goes out. */
+		CHECK(conn->snd_nxt > n + 1 && conn->snd_nxt <= n + conn->cwnd + 1);
 
 		/* A full receive buffer shuts our window. */
 		reset();
@@ -505,6 +561,8 @@ int main(void)
 		CHECK(ls_tcp_recv(&nif, conn, big, 2000, 0) == 2000);
 		CHECK(sent_count == 1 && sent[48] == 2000 >> 8);
 	}
+
+	test_window();
 
 	printf("%s\n", bad ? "TCP tests failed" : "TCP tests passed");
 	return bad != 0;
