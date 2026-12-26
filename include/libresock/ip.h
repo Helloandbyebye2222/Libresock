@@ -19,6 +19,9 @@ struct ls_netif;
 void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 		 ls_time_t now);
 
+/* Drop fragments that have waited too long.  Call every second or so. */
+void ls_ip_tick(struct ls_netif *nif, ls_time_t now);
+
 /*
  * The address whose MAC a packet for dst is sent to: dst itself if it is
  * on our subnet, else the gateway.  NULL if there is no route.

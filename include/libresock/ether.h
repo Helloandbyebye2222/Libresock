@@ -11,6 +11,7 @@
 #include "libresock/time.h"
 
 #include "libresock/arp.h"
+#include "libresock/ip_reasm.h"
 #include "libresock/tcp.h"
 #include "libresock/udp.h"
 
@@ -47,6 +48,7 @@ struct ls_netif {
 	ls_time_t icmp_sec;    /* rate limit for ICMP errors */
 	int icmp_count;
 	unsigned int ip_id; /* next IPv4 identification */
+	struct ls_ip_reasm reasm[LS_IP_REASM_SLOTS];
 };
 
 /* Set up an interface with an empty ARP cache. */

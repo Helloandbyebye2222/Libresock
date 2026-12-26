@@ -23,4 +23,11 @@ void ls_icmp_input(struct ls_netif *nif, const unsigned char *src,
 void ls_icmp_port_unreachable(struct ls_netif *nif, const unsigned char *orig,
 			      size_t len, ls_time_t now);
 
+/*
+ * Report that reassembly of a datagram timed out.  orig is the header of
+ * its first fragment and what follows.  Shares the limit above.
+ */
+void ls_icmp_time_exceeded(struct ls_netif *nif, const unsigned char *orig,
+			   size_t len, ls_time_t now);
+
 #endif

@@ -597,6 +597,7 @@ int main(int argc, char **argv)
 		}
 		ls_arp_tick(&nif, now);
 		ls_tcp_tick(&nif, now);
+		ls_ip_tick(&nif, now);
 		if (use_dhcp)
 			ls_dhcp_tick(&dhcp, now);
 		if (use_dhcp ? setup.have_dns : have_server)

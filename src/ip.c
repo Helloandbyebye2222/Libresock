@@ -48,10 +48,26 @@ static int bad_source(const struct ls_netif *nif, const unsigned char *ip)
 	       memcmp(ip, nif->ip, 4) == 0 || subnet_broadcast(nif, ip);
 }
 
+/* A whole datagram addressed to us. */
+static void deliver(struct ls_netif *nif, const unsigned char *pkt, size_t hlen,
+		    size_t total, ls_time_t now)
+{
+	if (pkt[9] == LS_IP_P_ICMP)
+		ls_icmp_input(nif, pkt + 12, pkt + hlen, total - hlen, now);
+	else if (pkt[9] == LS_IP_P_TCP)
+		ls_tcp_input(nif, pkt + 12, pkt + hlen, total - hlen, now);
+	else if (pkt[9] == LS_IP_P_UDP &&
+		 ls_udp_input(nif, pkt + 12, pkt + 16, pkt + hlen, total - hlen,
+			      now) != 0)
+		ls_icmp_port_unreachable(nif, pkt, total, now);
+}
+
 void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 		 ls_time_t now)
 {
+	struct ls_ip_reasm *r;
 	size_t hlen, total;
+	int fragment;
 
 	if (len < LS_IP_HDR_LEN || (pkt[0] >> 4) != 4)
 		return;
@@ -62,9 +78,8 @@ void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 		return;
 	if (ls_checksum(pkt, hlen) != 0)
 		return;
-	/* More-fragments flag or a fragment offset: no reassembly yet. */
-	if ((pkt[6] & 0x3f) || pkt[7])
-		return;
+	/* The more-fragments flag or a fragment offset. */
+	fragment = (pkt[6] & 0x3f) || pkt[7];
 	if (bad_source(nif, pkt + 12))
 		return;
 	/*
@@ -73,7 +88,8 @@ void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 	 * client port, and never an ICMP error.
 	 */
 	if (ip_unset(nif->ip) || ip_broadcast(pkt + 16)) {
-		if (pkt[9] == LS_IP_P_UDP && total - hlen >= LS_UDP_HDR_LEN &&
+		if (!fragment && pkt[9] == LS_IP_P_UDP &&
+		    total - hlen >= LS_UDP_HDR_LEN &&
 		    get16(pkt + hlen + 2) == DHCP_CLIENT_PORT)
 			ls_udp_input(nif, pkt + 12, pkt + 16, pkt + hlen,
 				     total - hlen, now);
@@ -82,14 +98,16 @@ void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 	if (memcmp(pkt + 16, nif->ip, 4) != 0)
 		return;
 
-	if (pkt[9] == LS_IP_P_ICMP)
-		ls_icmp_input(nif, pkt + 12, pkt + hlen, total - hlen, now);
-	else if (pkt[9] == LS_IP_P_TCP)
-		ls_tcp_input(nif, pkt + 12, pkt + hlen, total - hlen, now);
-	else if (pkt[9] == LS_IP_P_UDP &&
-		 ls_udp_input(nif, pkt + 12, pkt + 16, pkt + hlen, total - hlen,
-			      now) != 0)
-		ls_icmp_port_unreachable(nif, pkt, total, now);
+	if (!fragment) {
+		deliver(nif, pkt, hlen, total, now);
+		return;
+	}
+	r = ls_ip_reasm_input(nif, pkt, hlen, total, now);
+	if (r != NULL) {
+		pkt = r->buf + LS_IP_MAX_HDR - r->hlen;
+		deliver(nif, pkt, r->hlen, r->hlen + r->total, now);
+		r->used = 0;
+	}
 }
 
 int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,

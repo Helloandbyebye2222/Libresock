@@ -12,7 +12,7 @@ FORMAT_SRCS  = $(wildcard include/libresock/*.h src/*.[ch] apps/*.c tests/*.c fu
 LIB      = libresock.a
 DAEMON   = libresockd
 LIBOBJS  = src/tap.o src/dump.o src/ether.o src/arp.o \
-	  src/checksum.o src/ip.o src/icmp.o src/udp.o src/tcp.o \
+	  src/checksum.o src/ip.o src/ip_reasm.o src/icmp.o src/udp.o src/tcp.o \
 	  src/tcp_input.o src/tcp_output.o \
 	  src/tcp_cc.o src/tcp_pmtu.o src/tcp_sack.o \
 	  src/siphash.o src/dns.o \
@@ -22,6 +22,7 @@ HEADERS  = include/libresock/tap.h include/libresock/dump.h \
 	  include/libresock/ether.h include/libresock/arp.h \
 	  include/libresock/checksum.h include/libresock/ip.h \
 	  include/libresock/icmp.h include/libresock/udp.h \
+	  include/libresock/ip_reasm.h \
 	  include/libresock/tcp.h include/libresock/time.h \
 	  include/libresock/dns.h include/libresock/dhcp.h \
 	  include/libresock/dhcp_client.h \
@@ -38,7 +39,7 @@ $(DAEMON): apps/libresockd.o $(LIB)
 TESTS    = tests/test_dump tests/test_arp tests/test_ip tests/test_udp tests/test_tcp \
 	  tests/test_siphash tests/test_dns \
 	  tests/test_resolver tests/test_dhcp \
-	  tests/test_dhcp_client tests/test_sack
+	  tests/test_dhcp_client tests/test_sack tests/test_reasm
 TESTOBJS = $(TESTS:=.o)
 
 $(TESTS): %: %.o $(LIB)
@@ -58,6 +59,7 @@ check: $(TESTS)
 	./tests/test_dhcp
 	./tests/test_dhcp_client
 	./tests/test_sack
+	./tests/test_reasm
 
 # libFuzzer targets, built from the sources so that all of it is
 # instrumented.

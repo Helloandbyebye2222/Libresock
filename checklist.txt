@@ -336,16 +336,16 @@ libresock 0.09 checklist
 Each finished step is ticked here, then committed and pushed.
 
 Step 1: IPv4 reassembly (src/ip_reasm.c)
-  [ ] 4 datagrams at once, each up to 65535 bytes, matched on source,
+  [x] 4 datagrams at once, each up to 65535 bytes, matched on source,
       destination, protocol and ID
-  [ ] Drop the datagram on overlapping or inconsistent fragments;
+  [x] Drop the datagram on overlapping or inconsistent fragments;
       ignore exact duplicates
-  [ ] Reject fragments past 65535 bytes, and non-final ones whose
+  [x] Reject fragments past 65535 bytes, and non-final ones whose
       length is not a multiple of 8
-  [ ] ls_ip_tick: give up after 30 seconds, with ICMP "time exceeded"
+  [x] ls_ip_tick: give up after 30 seconds, with ICMP "time exceeded"
       if the first fragment arrived
-  [ ] Reassemble only unicast packets to our address
-  [ ] Unit tests: out of order, duplicate, overlap, oversized, timeout
+  [x] Reassemble only unicast packets to our address
+  [x] Unit tests: out of order, duplicate, overlap, oversized, timeout
       and a full table
 
 Step 2: Outgoing fragmentation for ICMP and UDP

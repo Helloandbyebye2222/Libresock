@@ -17,6 +17,8 @@
 #define ICMP_PORT_UNREACHABLE 3 /* code */
 #define ICMP_FRAG_NEEDED      4 /* code, RFC 1191 */
 #define ICMP_ECHO_REQUEST     8
+#define ICMP_TIME_EXCEEDED    11
+#define ICMP_REASSEMBLY	      1 /* code */
 #define ICMP_HDR_LEN	      8
 
 void ls_icmp_input(struct ls_netif *nif, const unsigned char *src,
@@ -46,8 +48,8 @@ void ls_icmp_input(struct ls_netif *nif, const unsigned char *src,
 	ls_ip_output(nif, src, LS_IP_P_ICMP, reply, len, now);
 }
 
-void ls_icmp_port_unreachable(struct ls_netif *nif, const unsigned char *orig,
-			      size_t len, ls_time_t now)
+static void error(struct ls_netif *nif, unsigned int type, unsigned int code,
+		  const unsigned char *orig, size_t len, ls_time_t now)
 {
 	/* header, then the original IP header and 8 bytes of its payload */
 	unsigned char msg[ICMP_HDR_LEN + 60 + 8];
@@ -65,11 +67,23 @@ void ls_icmp_port_unreachable(struct ls_netif *nif, const unsigned char *orig,
 	nif->icmp_count++;
 
 	memset(msg, 0, ICMP_HDR_LEN);
-	msg[0] = ICMP_UNREACHABLE;
-	msg[1] = ICMP_PORT_UNREACHABLE;
+	msg[0] = (unsigned char)type;
+	msg[1] = (unsigned char)code;
 	memcpy(msg + ICMP_HDR_LEN, orig, quote);
 	sum = ls_checksum(msg, ICMP_HDR_LEN + quote);
 	put16(msg + 2, sum);
 	ls_ip_output(nif, orig + 12, LS_IP_P_ICMP, msg, ICMP_HDR_LEN + quote,
 		     now);
+}
+
+void ls_icmp_port_unreachable(struct ls_netif *nif, const unsigned char *orig,
+			      size_t len, ls_time_t now)
+{
+	error(nif, ICMP_UNREACHABLE, ICMP_PORT_UNREACHABLE, orig, len, now);
+}
+
+void ls_icmp_time_exceeded(struct ls_netif *nif, const unsigned char *orig,
+			   size_t len, ls_time_t now)
+{
+	error(nif, ICMP_TIME_EXCEEDED, ICMP_REASSEMBLY, orig, len, now);
 }
