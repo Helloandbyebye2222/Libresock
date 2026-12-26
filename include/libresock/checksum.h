@@ -15,4 +15,12 @@
  */
 unsigned int ls_checksum(const unsigned char *buf, size_t len);
 
+/*
+ * The same over an IPv4 pseudo-header followed by the len bytes at seg,
+ * as UDP and TCP require.
+ */
+unsigned int ls_checksum_pseudo(const unsigned char *src,
+				const unsigned char *dst, unsigned int proto,
+				const unsigned char *seg, size_t len);
+
 #endif

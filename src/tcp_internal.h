@@ -20,8 +20,6 @@
 #define SEQ_LT(a, b) ((int32_t)((a) - (b)) < 0)
 #define SEQ_GT(a, b) SEQ_LT(b, a)
 
-#define PSEUDO_LEN 12
-
 /* Path MTU handling never takes the MSS below this. */
 #define MIN_PMTU_MSS 536
 
@@ -38,8 +36,6 @@ void ls_tcp_enter_time_wait(struct ls_netif *nif, struct ls_tcp_conn *c,
 struct ls_tcp_listener *ls_tcp_listener(struct ls_netif *nif,
 					unsigned int port);
 struct ls_tcp_conn *ls_tcp_new_conn(struct ls_netif *nif);
-unsigned int ls_tcp_checksum(const unsigned char *src, const unsigned char *dst,
-			     const unsigned char *seg, size_t len);
 void ls_tcp_send_rst(struct ls_netif *nif, const unsigned char *dst,
 		     unsigned int sport, unsigned int dport, uint32_t seq,
 		     uint32_t ack, unsigned int flags, ls_time_t now);

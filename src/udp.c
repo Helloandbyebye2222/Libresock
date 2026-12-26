@@ -12,25 +12,6 @@
 #include "libresock/ip.h"
 #include "libresock/udp.h"
 
-#define PSEUDO_LEN 12
-
-/* Checksum of the IPv4 pseudo-header followed by the datagram. */
-static unsigned int udp_checksum(const unsigned char *src,
-				 const unsigned char *dst,
-				 const unsigned char *seg, size_t len)
-{
-	unsigned char buf[PSEUDO_LEN + LS_UDP_HDR_LEN + LS_UDP_MAX_DATA];
-
-	memcpy(buf, src, 4);
-	memcpy(buf + 4, dst, 4);
-	buf[8] = 0;
-	buf[9] = LS_IP_P_UDP;
-	buf[10] = (unsigned char)(len >> 8);
-	buf[11] = (unsigned char)(len & 0xff);
-	memcpy(buf + PSEUDO_LEN, seg, len);
-	return ls_checksum(buf, PSEUDO_LEN + len);
-}
-
 static struct ls_udp_port *find(struct ls_netif *nif, unsigned int port)
 {
 	int i;
@@ -84,7 +65,7 @@ int ls_udp_send(struct ls_netif *nif, const unsigned char *dst,
 	if (len)
 		memcpy(seg + LS_UDP_HDR_LEN, data, len);
 
-	sum = udp_checksum(nif->ip, dst, seg, total);
+	sum = ls_checksum_pseudo(nif->ip, dst, LS_IP_P_UDP, seg, total);
 	if (sum == 0)
 		sum = 0xffff; /* 0 on the wire means "no checksum" */
 	put16(seg + 6, sum);
@@ -105,7 +86,8 @@ int ls_udp_input(struct ls_netif *nif, const unsigned char *src,
 	if (total < LS_UDP_HDR_LEN || total > len ||
 	    total > LS_UDP_HDR_LEN + LS_UDP_MAX_DATA)
 		return 0;
-	if ((seg[6] || seg[7]) && udp_checksum(src, nif->ip, seg, total) != 0)
+	if ((seg[6] || seg[7]) &&
+	    ls_checksum_pseudo(src, nif->ip, LS_IP_P_UDP, seg, total) != 0)
 		return 0;
 
 	memcpy(peer.ip, src, 4);

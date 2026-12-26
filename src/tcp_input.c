@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "bytes.h"
+#include "libresock/checksum.h"
 #include "tcp_internal.h"
 
 /*
@@ -187,7 +188,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 	hlen = (size_t)(seg[12] >> 4) * 4;
 	if (hlen < LS_TCP_HDR_LEN || hlen > len)
 		return;
-	if (ls_tcp_checksum(src, nif->ip, seg, len) != 0)
+	if (ls_checksum_pseudo(src, nif->ip, LS_IP_P_TCP, seg, len) != 0)
 		return;
 	sport = get16(seg);
 	dport = get16(seg + 2);

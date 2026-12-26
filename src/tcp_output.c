@@ -10,21 +10,6 @@
 #include "libresock/checksum.h"
 #include "tcp_internal.h"
 
-unsigned int ls_tcp_checksum(const unsigned char *src, const unsigned char *dst,
-			     const unsigned char *seg, size_t len)
-{
-	unsigned char buf[PSEUDO_LEN + MAX_SEG];
-
-	memcpy(buf, src, 4);
-	memcpy(buf + 4, dst, 4);
-	buf[8] = 0;
-	buf[9] = LS_IP_P_TCP;
-	buf[10] = (unsigned char)(len >> 8);
-	buf[11] = (unsigned char)(len & 0xff);
-	memcpy(buf + PSEUDO_LEN, seg, len);
-	return ls_checksum(buf, PSEUDO_LEN + len);
-}
-
 /* Send one segment.  A SYN carries our MSS option. */
 static int emit_data(struct ls_netif *nif, const unsigned char *dst,
 		     unsigned int sport, unsigned int dport, uint32_t seq,
@@ -53,7 +38,7 @@ static int emit_data(struct ls_netif *nif, const unsigned char *dst,
 		memcpy(seg + len, data, dlen);
 		len += dlen;
 	}
-	sum = ls_tcp_checksum(nif->ip, dst, seg, len);
+	sum = ls_checksum_pseudo(nif->ip, dst, LS_IP_P_TCP, seg, len);
 	put16(seg + 16, sum);
 	return ls_ip_output(nif, dst, LS_IP_P_TCP, seg, len, now);
 }
