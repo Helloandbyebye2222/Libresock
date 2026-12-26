@@ -300,7 +300,6 @@ void ls_tcp_frag_needed(struct ls_netif *nif, const unsigned char *quote,
 	uint32_t seq;
 	int i;
 
-	(void)now;
 	/* Its IPv4 header and at least 8 bytes of TCP (RFC 792). */
 	if (len < LS_IP_HDR_LEN || (quote[0] >> 4) != 4)
 		return;
@@ -332,6 +331,20 @@ void ls_tcp_frag_needed(struct ls_netif *nif, const unsigned char *quote,
 		if (mss >= c->mss)
 			return;
 		c->mss = mss;
+		if (c->snd_nxt - c->snd_una == (c->fin_sent ? 1u : 0u))
+			return;		/* only a FIN is outstanding */
+		/*
+		 * Everything in flight was too big.  Recover as after a
+		 * timeout, one segment per partial ACK, but this is not
+		 * congestion: keep the window.
+		 */
+		if (c->recovery == LS_TCP_REC_FAST)
+			c->cwnd = c->ssthresh;	/* undo the inflation */
+		c->recovery = LS_TCP_REC_TIMEOUT;
+		c->recover = c->snd_nxt;
+		c->dupacks = 0;
+		c->limited = 0;
+		ls_tcp_retransmit(nif, c, now);
 		return;
 	}
 }

@@ -166,12 +166,12 @@ Step 1: ICMP "fragmentation needed" (RFC 1191)
       use 536 if no MTU is reported
 
 Step 2: Resend
-  [ ] Resend the oldest unacknowledged data at the new size, then the
+  [x] Resend the oldest unacknowledged data at the new size, then the
       rest one segment at a time
-  [ ] Leave the congestion window alone
+  [x] Leave the congestion window alone
 
 Step 3: Test
-  [ ] Unit tests: a valid message, mismatches, the floor, the resend
+  [x] Unit tests: a valid message, mismatches, the floor, the resend
   [ ] libresockd -s BYTES, to send enough data to the -c peer
   [ ] Done when: a large transfer over a small-MTU route completes
 

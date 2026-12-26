@@ -10,6 +10,7 @@
 
 #include "libresock/checksum.h"
 #include "libresock/ether.h"
+#include "libresock/icmp.h"
 
 #define CHECK(x) do { if (!(x)) { \
 	fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); bad++; } } while (0)
@@ -18,6 +19,7 @@
 #define SYN 0x02
 #define RST 0x04
 #define ACK 0x10
+#define LS_TCP_REC_NONE 0
 
 static struct ls_netif nif;
 static unsigned char sent[1600];
@@ -273,6 +275,96 @@ static void test_fast_recovery(void)
 	for (i = 0; i < 4; i++)
 		ack_to(n, 300);
 	CHECK(conn->cwnd == 536 && sent_count == 0);
+}
+
+#define S_DLEN ((size_t)((sent[16] << 8 | sent[17]) - 40))
+
+/* A connection with an MSS of 1460 and 8192 bytes in flight. */
+static uint32_t open_big(void)
+{
+	uint32_t n;
+
+	reset();
+	n = open_conn();
+	conn->mss = 1460;
+	conn->cwnd = 8192;
+	ls_tcp_send(&nif, conn, bulk, sizeof(bulk), 10);
+	sent_count = 0;
+	return n;
+}
+
+/*
+ * A router's "fragmentation needed" about our segment at seq.  The byte at
+ * offset at is changed by xor before the ICMP checksum is filled in.
+ */
+static void too_big(uint32_t seq, unsigned int mtu, size_t at, int xor,
+		    size_t len)
+{
+	static const unsigned char router[4] = { 10, 0, 0, 1 };
+	unsigned char m[36] = { 3, 4, 0, 0, 0, 0, 0, 0,
+				0x45, 0, 5, 220, 0, 0, 0x40, 0, 64, 6, 0, 0,
+				10, 0, 0, 2, 10, 0, 0, 1 };
+	unsigned char *copy;
+	unsigned int sum;
+	int i;
+
+	m[6] = (unsigned char)(mtu >> 8);
+	m[7] = (unsigned char)mtu;
+	m[28] = 0;
+	m[29] = 9;			/* our port */
+	m[30] = 0x0f;
+	m[31] = 0xa0;			/* theirs, 4000 */
+	for (i = 0; i < 4; i++)
+		m[32 + i] = (unsigned char)(seq >> (24 - 8 * i));
+	m[at] ^= (unsigned char)xor;
+	sum = ls_checksum(m, len);
+	m[2] ^= (unsigned char)(sum >> 8);
+	m[3] ^= (unsigned char)sum;
+	copy = malloc(len);
+	if (copy == NULL)
+		exit(1);
+	memcpy(copy, m, len);
+	ls_icmp_input(&nif, router, copy, len, 20);
+	free(copy);
+}
+
+static void test_frag_needed(void)
+{
+	/* code, protocol, our address, theirs, both ports */
+	static const size_t field[] = { 1, 17, 23, 27, 29, 31 };
+	unsigned int cwnd;
+	uint32_t n;
+	size_t i;
+
+	n = open_big();
+	cwnd = conn->cwnd;
+	too_big(n, 1000, 0, 0, 36);
+	CHECK(conn->mss == 960 && conn->cwnd == cwnd);
+	CHECK(sent_count == 1 && S_SEQ == n && S_DLEN == 960);
+	sent_count = 0;
+	too_big(n, 1000, 0, 0, 36);		/* a repeat */
+	too_big(n, 1400, 0, 0, 36);		/* never up */
+	CHECK(conn->mss == 960 && sent_count == 0);
+	ack_to(n + 960, 30);			/* the next piece */
+	CHECK(sent_count == 1 && S_SEQ == n + 960 && S_DLEN == 960);
+	ack_to(n + 8192, 40);
+	CHECK(conn->recovery == LS_TCP_REC_NONE && sent_count == 0);
+
+	n = open_big();
+	for (i = 0; i < sizeof(field) / sizeof(field[0]); i++)
+		too_big(n, 1000, field[i], 2, 36);
+	too_big(n - 1, 1000, 0, 0, 36);		/* already acknowledged */
+	too_big(n + 8192, 1000, 0, 0, 36);	/* never sent */
+	for (i = 8; i < 36; i++)
+		too_big(n, 1000, 0, 0, i);	/* cut short */
+	CHECK(conn->mss == 1460 && sent_count == 0);
+
+	n = open_big();
+	too_big(n, 0, 0, 0, 36);		/* an old router */
+	CHECK(conn->mss == 536 && S_DLEN == 536);
+	n = open_big();
+	too_big(n, 68, 0, 0, 36);		/* the floor */
+	CHECK(conn->mss == 536);
 }
 
 int main(void)
@@ -640,6 +732,7 @@ int main(void)
 		CHECK(sent_count == 1 && sent[48] == 2000 >> 8);
 	}
 
+	test_frag_needed();
 	test_window();
 	test_timeout();
 	test_fast_recovery();
