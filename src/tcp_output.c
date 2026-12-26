@@ -190,10 +190,13 @@ void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 		probe = ls_tcp_probe_next(c, now);
 		/* A probe goes with 3 segments behind it, to show a loss. */
 		need = probe + 3 * (size_t)c->mss;
-		if (probe != 0 && c->dupacks == 0 && c->snd_len - off >= need &&
+		if (probe != 0 && c->dupacks == 0 && c->snd_len >= need &&
 		    wnd >= need) {
-			/* Hold back until the window has room. */
-			if (off + need > wnd)
+			/*
+			 * Hold back until the window has room and the
+			 * application has refilled the buffer.
+			 */
+			if (off + need > wnd || c->snd_len - off < need)
 				break;
 			c->probe_size = probe;
 			c->probe_seq = c->snd_nxt;

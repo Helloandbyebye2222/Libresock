@@ -53,7 +53,8 @@ unsigned int ls_tcp_pmtu_mss(const struct ls_netif *nif,
 void ls_tcp_pmtu_start(struct ls_netif *nif, struct ls_tcp_conn *c,
 		       ls_time_t now);
 /* The MSS was just lowered: forget any search and wait. */
-void ls_tcp_probe_reset(struct ls_tcp_conn *c, ls_time_t now);
+void ls_tcp_probe_reset(const struct ls_netif *nif, struct ls_tcp_conn *c,
+			ls_time_t now);
 /* The size to probe with now, or 0 for none. */
 unsigned int ls_tcp_probe_next(const struct ls_tcp_conn *c, ls_time_t now);
 /* The probe in flight arrived. */

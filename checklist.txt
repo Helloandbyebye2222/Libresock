@@ -211,8 +211,8 @@ Step 2: Probe for a larger MTU (simplified RFC 4821)
       a timeout or ICMP
 
 Step 3: Live test
-  [ ] Configurable wait, and libresockd -p SECONDS
-  [ ] Done when: during a -s transfer, the MSS goes back up after the
+  [x] Configurable wait, and libresockd -p SECONDS
+  [x] Done when: during a -s transfer, the MSS goes back up after the
       route MTU is restored
 
 Release 0.06

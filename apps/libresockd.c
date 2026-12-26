@@ -314,6 +314,7 @@ int main(int argc, char **argv)
 	int have_server = 0, by_name = 0;
 	struct timespec ts;
 	int verbose = 0;
+	unsigned long probe_secs = 0; /* 0: the default */
 	int fd, i = 1;
 	ssize_t n;
 
@@ -332,6 +333,16 @@ int main(int argc, char **argv)
 			if (loss < 0 || loss > 90) {
 				fprintf(stderr,
 					"libresockd: loss must be 0 to 90\n");
+				return 2;
+			}
+		} else if (strcmp(opt, "-p") == 0) {
+			char last;
+
+			if (val[0] == '-' ||
+			    sscanf(val, "%5lu%c", &probe_secs, &last) != 1 ||
+			    probe_secs == 0) {
+				fprintf(stderr, "libresockd: bad wait %s\n",
+					val);
 				return 2;
 			}
 		} else if (strcmp(opt, "-s") == 0) {
@@ -388,6 +399,8 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	ls_netif_init(&nif, mac, ip, tap_xmit, &fd);
+	if (probe_secs != 0)
+		nif.tcp_probe_wait = (ls_time_t)probe_secs * 1000;
 	if (ls_netif_set_route(&nif, netmask, gateway) != 0) {
 		fprintf(stderr, "libresockd: bad netmask or gateway\n");
 		return 2;
@@ -493,7 +506,7 @@ usage:
 		"usage: %s [-v] [-l percent] [-m netmask] [-g gateway]"
 		" [-d server]"
 		" [-c host:port]"
-		" [-s bytes] [interface]\n",
+		" [-s bytes] [-p seconds] [interface]\n",
 		argv[0]);
 	return 2;
 }

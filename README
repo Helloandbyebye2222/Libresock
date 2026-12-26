@@ -127,6 +127,9 @@ To undo, repeat the iptables commands with -D in place of -A, and set
 net.ipv4.ip_forward back to its old value.
 
 To send a lot of data to the -c peer and then close, add -s BYTES.
+After the path MTU has been lowered, -p SECONDS sets how long to wait
+before probing for a larger one (default 600).  RFC 1191 advises at
+least 300; use less only for testing.
 
 To simulate a bad network, drop 5 percent of all frames:
 

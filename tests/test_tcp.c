@@ -450,6 +450,7 @@ static void test_probe(void)
 {
 	unsigned int cwnd, rto;
 	uint32_t n;
+	unsigned int i;
 
 	n = open_probe();
 	CHECK(conn->probe_size == 1460 && first_len == 1460);
@@ -497,6 +498,28 @@ static void test_probe(void)
 	conn->probe_bad = 980;
 	dupacks(conn->probe_seq, 3);
 	CHECK(conn->probe_bad == 0 && conn->probe_wait == LS_TCP_PROBE_WAIT);
+
+	/* A busy sender: everything buffered is already in flight. */
+	n = open_probe();
+	ack_to(conn->snd_nxt, 20);
+	conn->probe_size = 0;
+	conn->mss = 960;
+	conn->probe_wait = 1000000;
+	ls_tcp_send(&nif, conn, bulk, sizeof(bulk), 30);
+	CHECK(conn->snd_nxt - conn->snd_una == sizeof(bulk));
+	conn->probe_wait = 0;
+	n = conn->snd_una;
+	for (i = 1; i <= 8 && conn->probe_size == 0; i++) {
+		ack_to(n + 960 * i, 40);
+		ls_tcp_send(&nif, conn, bulk, sizeof(bulk), 40);
+	}
+	CHECK(conn->probe_size == 1460);
+
+	/* The wait is a setting of the interface. */
+	n = open_probe();
+	nif.tcp_probe_wait = 1000;
+	too_big(n + 1460, 900, 0, 0, 36);
+	CHECK(conn->probe_wait == 1000);
 
 	/* An older loss: the probe is dropped, not judged. */
 	n = open_probe();

@@ -78,12 +78,13 @@ static void wait_for(struct ls_tcp_conn *c, ls_time_t now, ls_time_t wait)
 }
 
 /* After an answer: go on searching, or stop for a long while. */
-static void settle(struct ls_tcp_conn *c, ls_time_t now, ls_time_t wait)
+static void settle(const struct ls_netif *nif, struct ls_tcp_conn *c,
+		   ls_time_t now, ls_time_t wait)
 {
 	if (c->probe_bad != 0 && c->probe_bad < c->mss + LS_TCP_PROBE_STEP) {
 		c->probe_bad = 0;
 		c->probe_hint = 0;
-		wait = LS_TCP_PROBE_WAIT;
+		wait = nif->tcp_probe_wait;
 	}
 	wait_for(c, now, wait);
 }
@@ -94,15 +95,16 @@ void ls_tcp_pmtu_start(struct ls_netif *nif, struct ls_tcp_conn *c,
 	const struct ls_tcp_pmtu *p = entry(nif, c->ip);
 
 	c->mss = ls_tcp_pmtu_mss(nif, c->ip, c->peer_mss);
-	wait_for(c, p != NULL ? p->updated : now, LS_TCP_PROBE_WAIT);
+	wait_for(c, p != NULL ? p->updated : now, nif->tcp_probe_wait);
 }
 
-void ls_tcp_probe_reset(struct ls_tcp_conn *c, ls_time_t now)
+void ls_tcp_probe_reset(const struct ls_netif *nif, struct ls_tcp_conn *c,
+			ls_time_t now)
 {
 	c->probe_size = 0;
 	c->probe_bad = 0;
 	c->probe_hint = 0;
-	wait_for(c, now, LS_TCP_PROBE_WAIT);
+	wait_for(c, now, nif->tcp_probe_wait);
 }
 
 unsigned int ls_tcp_probe_next(const struct ls_tcp_conn *c, ls_time_t now)
@@ -126,7 +128,7 @@ void ls_tcp_probe_ok(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 	if (c->probe_bad <= c->mss)
 		c->probe_bad = 0;
 	touch(nif, c, now);
-	settle(c, now, 0);
+	settle(nif, c, now, 0);
 }
 
 void ls_tcp_probe_cancel(struct ls_tcp_conn *c, ls_time_t now)
@@ -152,6 +154,6 @@ void ls_tcp_probe_lost(struct ls_netif *nif, struct ls_tcp_conn *c,
 	c->limited = 0;
 	c->probe_size = 0;
 	touch(nif, c, now);
-	settle(c, now, LS_TCP_PROBE_GAP);
+	settle(nif, c, now, LS_TCP_PROBE_GAP);
 	ls_tcp_retransmit(nif, c, now);
 }

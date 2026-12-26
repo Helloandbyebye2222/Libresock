@@ -20,6 +20,7 @@ void ls_netif_init(struct ls_netif *nif, const unsigned char *mac,
 	memcpy(nif->ip, ip, 4);
 	nif->xmit = xmit;
 	nif->ctx = ctx;
+	nif->tcp_probe_wait = LS_TCP_PROBE_WAIT;
 }
 
 static uint32_t word(const unsigned char *a)
