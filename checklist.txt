@@ -328,3 +328,50 @@ Release 0.08
 
 Not in 0.08
   IPv6, IP fragmentation, DNS over TCP, UDP path MTU
+
+
+libresock 0.09 checklist
+========================
+
+Each finished step is ticked here, then committed and pushed.
+
+Step 1: IPv4 reassembly (src/ip_reasm.c)
+  [ ] 4 datagrams at once, each up to 65535 bytes, matched on source,
+      destination, protocol and ID
+  [ ] Drop the datagram on overlapping or inconsistent fragments;
+      ignore exact duplicates
+  [ ] Reject fragments past 65535 bytes, and non-final ones whose
+      length is not a multiple of 8
+  [ ] ls_ip_tick: give up after 30 seconds, with ICMP "time exceeded"
+      if the first fragment arrived
+  [ ] Reassemble only unicast packets to our address
+  [ ] Unit tests: out of order, duplicate, overlap, oversized, timeout
+      and a full table
+
+Step 2: Outgoing fragmentation for ICMP and UDP
+  [ ] Split large packets; TCP keeps "don't fragment"
+  [ ] Enlarge the ICMP echo reply buffer
+  [ ] Raise the ARP queue limits, so that a large first send to an
+      unresolved address keeps all its fragments
+  [ ] Unit tests
+  [ ] Done when: "ping -s 4000 10.0.0.2" gets replies
+
+Step 3: TCP simultaneous open
+  [ ] A SYN in SYN-SENT moves to SYN-RCVD and sends SYN-ACK
+  [ ] Accept the peer's SYN-ACK in SYN-RCVD
+  [ ] Report CONNECTED, refusal and timeout for these connections
+  [ ] ls_tcp_close works on them in SYN-RCVD
+  [ ] Unit tests: crossed SYNs, lost SYN-ACKs, reset and close
+
+Step 4: Fuzzing
+  [ ] fuzz/fuzz_reasm.c, run by make fuzz (in GitHub Actions)
+
+Release 0.09
+  [ ] All tests pass with gcc and clang
+  [ ] Run the tests under AddressSanitizer
+  [ ] make format-check passes
+  [ ] Update README
+  [ ] Tag version 0.09
+
+Not in 0.09
+  IPv6, DNS over TCP, UDP path MTU
