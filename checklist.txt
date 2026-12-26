@@ -184,3 +184,43 @@ Release 0.05
 Not in 0.05
   Remembering path MTUs, probing for a larger MTU, black hole
   detection, UDP
+
+
+libresock 0.06 checklist
+========================
+
+Step 1: Remember path MTUs
+  [ ] 16-entry cache in ls_netif, keyed by destination address, that
+      replaces the oldest entry when full
+  [ ] A valid ICMP "fragmentation needed" updates it
+  [ ] New connections, outgoing and accepted, start at the smaller of
+      the peer's MSS and the cached value
+  [ ] Each connection keeps the peer's MSS as the ceiling for probing
+  [ ] Unit tests: reuse and replacement
+
+Step 2: Probe for a larger MTU (simplified RFC 4821)
+  [ ] Start 10 minutes after the last reduction (RFC 1191)
+  [ ] Probe with one larger segment of real data: the ceiling first,
+      then a binary search until the gap is under 32 bytes
+  [ ] Acknowledged: raise the MSS and update the cache
+  [ ] Lost, or answered by ICMP: resend at the old size, leave the
+      congestion window alone and wait before probing again
+  [ ] Probe only when established, not recovering, and with data and
+      window for the probe plus 3 more segments
+
+Step 3: Test
+  [ ] Unit tests: a successful probe, and one lost to duplicate ACKs,
+      a timeout or ICMP
+  [ ] Configurable wait, and libresockd -p SECONDS
+  [ ] Done when: during a -s transfer, the MSS goes back up after the
+      route MTU is restored
+
+Release 0.06
+  [ ] All tests pass with gcc and clang
+  [ ] Run the tests under AddressSanitizer
+  [ ] make format-check passes
+  [ ] Update README
+  [ ] Tag version 0.06
+
+Not in 0.06
+  Black hole detection, UDP path MTU
