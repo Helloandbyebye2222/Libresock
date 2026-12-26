@@ -24,8 +24,9 @@ Limitations
   - TCP does not support simultaneous open.
   - No path MTU discovery: large segments can stall on a path with an
     MTU below 1500.
-  - No congestion control or window scaling.  The retransmission timeout
-    follows RFC 6298, but with a 200 ms floor.
+  - Congestion control is RFC 5681 with NewReno and limited transmit.
+    There is no window scaling.  The retransmission timeout follows
+    RFC 6298, but with a 200 ms floor.
   - At most 8 separate out-of-order ranges are kept per TCP connection,
     and there is no selective acknowledgement (SACK).
   - Sequence numbers are unpredictable to a remote attacker (RFC 6528),
