@@ -120,6 +120,7 @@ static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
 	c->mss = parse_mss(seg, hlen);
 	c->snd_una = ack;
 	c->snd_wnd = ((unsigned int)seg[14] << 8) | seg[15];
+	c->max_wnd = c->snd_wnd;
 	c->snd_wl1 = seq;
 	c->snd_wl2 = ack;
 	c->retries = 0;
@@ -268,13 +269,19 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 		c->state = LS_TCP_ESTABLISHED;
 		c->snd_una = ack;
 		c->snd_wnd = (unsigned int)window;
+		c->max_wnd = (unsigned int)window;
 		c->snd_wl1 = seq;
 		c->snd_wl2 = ack;
 		c->retries = 0;
 		ls_tcp_rtt_end(c, now);
 		c->handler(nif, c, LS_TCP_ACCEPT, now, c->ctx);
 	} else {
-		if (SEQ_GT(ack, c->snd_nxt)) {
+		/*
+		 * RFC 5961 section 5: an ACK for data not yet sent, or
+		 * older than any window we were offered, is not believed.
+		 */
+		if (SEQ_GT(ack, c->snd_nxt) ||
+		    SEQ_LT(ack, c->snd_una - c->max_wnd)) {
 			ls_tcp_send_ack(nif, c, now);
 			return;
 		}
@@ -299,6 +306,8 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 		    (SEQ_LT(c->snd_wl1, seq) ||
 		     (c->snd_wl1 == seq && !SEQ_LT(ack, c->snd_wl2)))) {
 			c->snd_wnd = (unsigned int)window;
+			if (c->snd_wnd > c->max_wnd)
+				c->max_wnd = c->snd_wnd;
 			c->snd_wl1 = seq;
 			c->snd_wl2 = ack;
 		}

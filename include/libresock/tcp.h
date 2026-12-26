@@ -95,6 +95,7 @@ struct ls_tcp_conn {
 	void *ctx;
 	uint32_t snd_wl1, snd_wl2;	/* last window update */
 	unsigned int snd_wnd;		/* the peer's window */
+	unsigned int max_wnd;		/* the largest it has offered */
 	int fin_pending, fin_sent, dupacks;
 	size_t snd_len, rcv_len;	/* bytes held in the buffers */
 	int ooo_count;

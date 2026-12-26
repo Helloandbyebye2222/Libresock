@@ -420,6 +420,17 @@ int main(void)
 		CHECK(S_SEQ != first && S_SEQ != second);
 	}
 
+	/* RFC 5961: data with too old or too new an ACK is dropped. */
+	reset();
+	n = open_conn();
+	CHECK(conn->max_wnd == 8192);
+	feed(9, 1001, n - 8193, ACK, 10, 0, 0);
+	CHECK(S_FLAGS == ACK && S_ACK == 1001 && conn->rcv_len == 0);
+	feed(9, 1001, n + 1, ACK, 10, 0, 0);
+	CHECK(conn->rcv_len == 0);
+	feed(9, 1001, n - 8192, ACK, 10, 0, 0);
+	CHECK(conn->rcv_len == 10 && conn->snd_una == n);
+
 	/* Receive, then read. */
 	{
 		static unsigned char big[LS_TCP_SNDBUF + 100];
