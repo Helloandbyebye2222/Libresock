@@ -26,6 +26,8 @@
 struct ls_netif {
 	unsigned char mac[LS_ETH_ALEN];
 	unsigned char ip[4];
+	unsigned char netmask[4];	/* all zero: every host is on-link */
+	unsigned char gateway[4];	/* all zero: no gateway */
 	/* Transmit a complete frame.  Returns 0, or -1 on error. */
 	int (*xmit)(void *ctx, const unsigned char *frame, size_t len);
 	void *ctx;
@@ -46,6 +48,14 @@ void ls_netif_init(struct ls_netif *nif, const unsigned char *mac,
 		   const unsigned char *ip,
 		   int (*xmit)(void *, const unsigned char *, size_t),
 		   void *ctx);
+
+/*
+ * Set the netmask and default gateway.  gateway may be NULL for none;
+ * otherwise it must be another host on our subnet.  Returns 0, or -1
+ * (changing nothing) if the netmask or gateway is invalid.
+ */
+int ls_netif_set_route(struct ls_netif *nif, const unsigned char *netmask,
+		       const unsigned char *gateway);
 
 /* Handle one received frame.  now is a monotonic time in milliseconds. */
 void ls_ether_input(struct ls_netif *nif, const unsigned char *frame,

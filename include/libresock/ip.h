@@ -20,9 +20,16 @@ void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt,
 		 size_t len, ls_time_t now);
 
 /*
- * Send payload to dst, which must be on the local network.  Returns 0,
- * or -1 on error.  If dst's MAC address is unknown, an ARP request is
- * sent, the packet is dropped and -1 is returned.
+ * The address whose MAC a packet for dst is sent to: dst itself if it is
+ * on our subnet, else the gateway.  NULL if there is no route.
+ */
+const unsigned char *ls_ip_next_hop(const struct ls_netif *nif,
+				    const unsigned char *dst);
+
+/*
+ * Send payload to dst.  Returns 0, or -1 on error.  If there is no route,
+ * nothing is sent.  If the next hop's MAC address is unknown, an ARP
+ * request is sent, the packet is dropped and -1 is returned.
  */
 int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
 		 unsigned int proto, const unsigned char *payload,

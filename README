@@ -19,9 +19,11 @@ in include/libresock and the daemon in apps/.
 
 Limitations
 -----------
-  - No IP fragmentation, IPv6, routing or DHCP.
-  - TCP can connect only to the local network, and does not support
-    simultaneous open.
+  - No IP fragmentation, IPv6 or DHCP.  Routing is one netmask and one
+    default gateway.
+  - TCP does not support simultaneous open.
+  - No path MTU discovery: large segments can stall on a path with an
+    MTU below 1500.
   - No congestion control or window scaling.  The retransmission timeout
     follows RFC 6298, but with a 200 ms floor.
   - At most 8 separate out-of-order ranges are kept per TCP connection,
@@ -79,6 +81,26 @@ and in another terminal run the daemon with -c.  It sends a greeting and
 prints what you type in nc:
 
   ./libresockd -c 10.0.0.1:5000 tap0
+
+Reaching other networks
+-----------------------
+The host can act as the gateway, forwarding and translating (NAT) for
+10.0.0.2.  OUT is the host's own interface to the outside:
+
+  OUT=$(ip route show default | awk '{print $5; exit}')
+  sudo sysctl -w net.ipv4.ip_forward=1
+  sudo iptables -t nat -A POSTROUTING -s 10.0.0.0/24 -o $OUT -j MASQUERADE
+  sudo iptables -A FORWARD -i tap0 -o $OUT -j ACCEPT
+  sudo iptables -A FORWARD -i $OUT -o tap0 -m conntrack \
+       --ctstate RELATED,ESTABLISHED -j ACCEPT
+
+Then name the gateway.  The netmask is 255.255.255.0 unless -m says
+otherwise.  There is no DNS, so give an IP address of a TCP server:
+
+  ./libresockd -g 10.0.0.1 -c ADDRESS:PORT tap0
+
+To undo, repeat the iptables commands with -D in place of -A, and set
+net.ipv4.ip_forward back to its old value.
 
 To simulate a bad network, drop 5 percent of all frames:
 

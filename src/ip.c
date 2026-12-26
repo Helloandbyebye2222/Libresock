@@ -13,11 +13,37 @@
 
 #define IP_TTL 64
 
+/* Is ip the broadcast address of our subnet?  /31 and /32 have none. */
+static int subnet_broadcast(const struct ls_netif *nif, const unsigned char *ip)
+{
+	int i;
+
+	if (nif->netmask[0] == 0 || nif->netmask[3] >= 254)
+		return 0;
+	for (i = 0; i < 4; i++)
+		if (ip[i] != (unsigned char)(nif->ip[i] | ~nif->netmask[i]))
+			return 0;
+	return 1;
+}
+
+const unsigned char *ls_ip_next_hop(const struct ls_netif *nif,
+				    const unsigned char *dst)
+{
+	static const unsigned char none[4] = { 0 };
+	int i;
+
+	for (i = 0; i < 4; i++)
+		if ((dst[i] ^ nif->ip[i]) & nif->netmask[i])
+			return memcmp(nif->gateway, none, 4) != 0 ?
+			       nif->gateway : NULL;
+	return dst;
+}
+
 /* Reject sources we must never reply to. */
 static int bad_source(const struct ls_netif *nif, const unsigned char *ip)
 {
 	return ip[0] == 0 || ip[0] == 127 || ip[0] >= 224 ||
-	       memcmp(ip, nif->ip, 4) == 0;
+	       memcmp(ip, nif->ip, 4) == 0 || subnet_broadcast(nif, ip);
 }
 
 void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt,
@@ -55,16 +81,19 @@ int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
 		 size_t len, ls_time_t now)
 {
 	unsigned char pkt[LS_ETH_MTU];
-	const unsigned char *mac;
+	const unsigned char *mac, *hop;
 	unsigned int sum;
 	size_t total;
 
 	if (len > LS_ETH_MTU - LS_IP_HDR_LEN)
 		return -1;
 
-	mac = ls_arp_lookup(&nif->arp, dst, now);
+	hop = ls_ip_next_hop(nif, dst);
+	if (hop == NULL)
+		return -1;
+	mac = ls_arp_lookup(&nif->arp, hop, now);
 	if (mac == NULL) {
-		ls_arp_request(nif, dst);
+		ls_arp_request(nif, hop);
 		return -1;
 	}
 

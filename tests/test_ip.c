@@ -10,6 +10,7 @@
 
 #include "libresock/checksum.h"
 #include "libresock/ether.h"
+#include "libresock/ip.h"
 
 #define CHECK(x) do { if (!(x)) { \
 	fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); bad++; } } while (0)
@@ -105,6 +106,61 @@ static void rejects(struct ls_netif *nif, size_t off, unsigned char val,
 	CHECK(sent_count == before);
 }
 
+static void test_route(void)
+{
+	static const unsigned char mask[4] = { 255, 255, 255, 0 };
+	static const unsigned char holes[4] = { 255, 0, 255, 0 };
+	static const unsigned char gw[4] = { 10, 0, 0, 1 };
+	static const unsigned char outside[4] = { 10, 0, 1, 1 };
+	static const unsigned char bcast[4] = { 10, 0, 0, 255 };
+	static const unsigned char far[4] = { 192, 0, 2, 7 };
+	static const unsigned char reply[42] = {
+		2, 0, 0, 0, 0, 2,  2, 0, 0, 0, 0, 1,  8, 6,
+		0, 1, 8, 0, 6, 4, 0, 2,
+		2, 0, 0, 0, 0, 1,  10, 0, 0, 1,
+		2, 0, 0, 0, 0, 2,  10, 0, 0, 2
+	};
+	static struct ls_netif nif;
+	unsigned char f[128];
+	size_t len;
+
+	ls_netif_init(&nif, our_mac, our_ip, fake_xmit, NULL);
+	CHECK(ls_ip_next_hop(&nif, far) == far);	/* no netmask yet */
+	CHECK(ls_netif_set_route(&nif, holes, gw) == -1);
+	CHECK(ls_netif_set_route(&nif, mask, outside) == -1);
+	CHECK(ls_netif_set_route(&nif, mask, our_ip) == -1);
+	CHECK(ls_netif_set_route(&nif, mask, bcast) == -1);
+
+	/* A netmask without a gateway: off-subnet hosts are unreachable. */
+	CHECK(ls_netif_set_route(&nif, mask, NULL) == 0);
+	sent_count = 0;
+	CHECK(ls_ip_output(&nif, far, 17, f, 8, 0) == -1);
+	CHECK(sent_count == 0);
+
+	/* With a gateway, ARP asks for it, not for the far host. */
+	CHECK(ls_netif_set_route(&nif, mask, gw) == 0);
+	len = echo(f, 8);
+	memcpy(f + 26, far, 4);
+	seal(f, 16);
+	feed(&nif, f, len);
+	CHECK(sent_count == 1 && sent[13] == 0x06 && sent[21] == 1);
+	CHECK(memcmp(sent + 38, gw, 4) == 0);
+
+	/* The reply goes to the gateway's MAC, addressed to the far host. */
+	feed(&nif, reply, sizeof(reply));
+	sent_count = 0;
+	feed(&nif, f, len);
+	CHECK(sent_count == 1 && memcmp(sent, peer_mac, 6) == 0);
+	CHECK(memcmp(sent + 30, far, 4) == 0);
+
+	/* Never answer our subnet's broadcast address. */
+	memcpy(f + 26, bcast, 4);
+	seal(f, 16);
+	sent_count = 0;
+	feed(&nif, f, len);
+	CHECK(sent_count == 0);
+}
+
 int main(void)
 {
 	static const unsigned char vec[8] = {
@@ -196,6 +252,8 @@ int main(void)
 	for (i = 0; i < 20; i++)
 		feed(&nif, f, len);
 	CHECK(sent_count == 10);
+
+	test_route();
 
 	printf("%s\n", bad ? "IP tests failed" : "IP tests passed");
 	return bad != 0;

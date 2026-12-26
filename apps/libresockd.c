@@ -15,6 +15,7 @@
 
 #include "libresock/dump.h"
 #include "libresock/ether.h"
+#include "libresock/ip.h"
 #include "libresock/tap.h"
 
 static int loss;		/* percentage of frames to drop, for testing */
@@ -147,6 +148,22 @@ static void tcp_client(struct ls_netif *nif, struct ls_tcp_conn *c,
 		ls_tcp_close(nif, c, now);
 }
 
+/* Parse "a.b.c.d".  Returns 0 or -1. */
+static int parse_ip(const char *s, unsigned char *ip)
+{
+	unsigned int a, b, c, d;
+	char end;
+
+	if (sscanf(s, "%3u.%3u.%3u.%3u%c", &a, &b, &c, &d, &end) != 4 ||
+	    a > 255 || b > 255 || c > 255 || d > 255)
+		return -1;
+	ip[0] = (unsigned char)a;
+	ip[1] = (unsigned char)b;
+	ip[2] = (unsigned char)c;
+	ip[3] = (unsigned char)d;
+	return 0;
+}
+
 /* Parse "a.b.c.d:port".  Returns 0 or -1. */
 static int parse_target(const char *s, unsigned char *ip, unsigned int *port)
 {
@@ -173,6 +190,8 @@ int main(int argc, char **argv)
 	const char *ifname = "tap0";
 	const char *target = NULL;
 	unsigned char peer[4];
+	unsigned char netmask[4] = { 255, 255, 255, 0 };
+	unsigned char gateway[4] = { 0 };
 	unsigned char secret[LS_TCP_SECRET_LEN];
 	unsigned int peer_port = 0;
 	struct timespec ts;
@@ -180,32 +199,46 @@ int main(int argc, char **argv)
 	int fd, i = 1;
 	ssize_t n;
 
-	if (i < argc && strcmp(argv[i], "-v") == 0) {
-		verbose = 1;
-		i++;
-	}
-	if (i + 1 < argc && strcmp(argv[i], "-l") == 0) {
-		loss = atoi(argv[i + 1]);
-		if (loss < 0 || loss > 90) {
-			fprintf(stderr, "libresockd: loss must be 0 to 90\n");
-			return 2;
+	for (; i < argc && argv[i][0] == '-'; i++) {
+		const char *opt = argv[i], *val;
+
+		if (strcmp(opt, "-v") == 0) {
+			verbose = 1;
+			continue;
 		}
-		i += 2;
-	}
-	if (i + 1 < argc && strcmp(argv[i], "-c") == 0) {
-		target = argv[i + 1];
-		if (parse_target(target, peer, &peer_port) != 0) {
-			fprintf(stderr, "libresockd: bad address %s\n", target);
-			return 2;
+		if (i + 1 >= argc)
+			goto usage;
+		val = argv[++i];
+		if (strcmp(opt, "-l") == 0) {
+			loss = atoi(val);
+			if (loss < 0 || loss > 90) {
+				fprintf(stderr, "libresockd: loss must be 0 to 90\n");
+				return 2;
+			}
+		} else if (strcmp(opt, "-c") == 0) {
+			target = val;
+			if (parse_target(val, peer, &peer_port) != 0) {
+				fprintf(stderr, "libresockd: bad address %s\n", val);
+				return 2;
+			}
+		} else if (strcmp(opt, "-m") == 0) {
+			if (parse_ip(val, netmask) != 0) {
+				fprintf(stderr, "libresockd: bad netmask %s\n", val);
+				return 2;
+			}
+		} else if (strcmp(opt, "-g") == 0) {
+			if (parse_ip(val, gateway) != 0) {
+				fprintf(stderr, "libresockd: bad gateway %s\n", val);
+				return 2;
+			}
+		} else {
+			goto usage;
 		}
-		i += 2;
 	}
-	if (i < argc && argv[i][0] != '-')
+	if (i < argc)
 		ifname = argv[i++];
-	if (i < argc) {
-		fprintf(stderr, "usage: %s [-v] [-l percent] [-c address:port] [interface]\n", argv[0]);
-		return 2;
-	}
+	if (i < argc)
+		goto usage;
 
 	fd = ls_tap_open(ifname);
 	if (fd < 0) {
@@ -213,6 +246,14 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	ls_netif_init(&nif, mac, ip, tap_xmit, &fd);
+	if (ls_netif_set_route(&nif, netmask, gateway) != 0) {
+		fprintf(stderr, "libresockd: bad netmask or gateway\n");
+		return 2;
+	}
+	if (target != NULL && ls_ip_next_hop(&nif, peer) == NULL) {
+		fprintf(stderr, "libresockd: no route to %s (use -g)\n", target);
+		return 2;
+	}
 	if (ls_udp_bind(&nif, ECHO_PORT, udp_echo, NULL) != 0) {
 		fprintf(stderr, "libresockd: cannot bind echo port\n");
 		return 1;
@@ -279,4 +320,9 @@ int main(int argc, char **argv)
 
 	close(fd);
 	return 1;
+
+usage:
+	fprintf(stderr, "usage: %s [-v] [-l percent] [-m netmask] [-g gateway]"
+		" [-c address:port] [interface]\n", argv[0]);
+	return 2;
 }
