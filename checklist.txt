@@ -249,9 +249,9 @@ Step 1: Fuzzing and CI
       fixing up checksums and starting from an open TCP connection
   [x] libFuzzer target for DNS replies
   [x] make fuzz (needs clang)
-  [ ] GitHub Actions: gcc, clang, sanitizers, format-check and a short
+  [x] GitHub Actions: gcc, clang, sanitizers, format-check and a short
       fuzz run on every push and pull request
-  [ ] Done when: the CI run passes
+  [x] Done when: the CI run passes
 
 Step 2: Broadcast support
   [ ] Send to 255.255.255.255 without an ARP lookup
