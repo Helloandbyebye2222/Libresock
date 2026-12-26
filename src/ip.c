@@ -12,7 +12,8 @@
 #include "libresock/ip.h"
 #include "bytes.h"
 
-#define IP_TTL 64
+#define IP_TTL		 64
+#define DHCP_CLIENT_PORT 68
 
 /* Is ip the broadcast address of our subnet?  /31 and /32 have none. */
 static int subnet_broadcast(const struct ls_netif *nif, const unsigned char *ip)
@@ -64,7 +65,21 @@ void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 	/* More-fragments flag or a fragment offset: no reassembly yet. */
 	if ((pkt[6] & 0x3f) || pkt[7])
 		return;
-	if (memcmp(pkt + 16, nif->ip, 4) != 0 || bad_source(nif, pkt + 12))
+	if (bad_source(nif, pkt + 12))
+		return;
+	/*
+	 * Broadcasts, and everything while we have no address (a DHCP
+	 * server may unicast to the one it offers): only UDP to the DHCP
+	 * client port, and never an ICMP error.
+	 */
+	if (ip_unset(nif->ip) || ip_broadcast(pkt + 16)) {
+		if (pkt[9] == LS_IP_P_UDP && total - hlen >= LS_UDP_HDR_LEN &&
+		    get16(pkt + hlen + 2) == DHCP_CLIENT_PORT)
+			ls_udp_input(nif, pkt + 12, pkt + 16, pkt + hlen,
+				     total - hlen, now);
+		return;
+	}
+	if (memcmp(pkt + 16, nif->ip, 4) != 0)
 		return;
 
 	if (pkt[9] == LS_IP_P_ICMP)
@@ -72,8 +87,8 @@ void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 	else if (pkt[9] == LS_IP_P_TCP)
 		ls_tcp_input(nif, pkt + 12, pkt + hlen, total - hlen, now);
 	else if (pkt[9] == LS_IP_P_UDP &&
-		 ls_udp_input(nif, pkt + 12, pkt + hlen, total - hlen, now) !=
-			 0)
+		 ls_udp_input(nif, pkt + 12, pkt + 16, pkt + hlen, total - hlen,
+			      now) != 0)
 		ls_icmp_port_unreachable(nif, pkt, total, now);
 }
 
@@ -81,6 +96,8 @@ int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
 		 unsigned int proto, const unsigned char *payload, size_t len,
 		 ls_time_t now)
 {
+	static const unsigned char bcast[LS_ETH_ALEN] = { 0xff, 0xff, 0xff,
+							  0xff, 0xff, 0xff };
 	unsigned char pkt[LS_ETH_MTU];
 	const unsigned char *mac, *hop;
 	unsigned int sum;
@@ -89,13 +106,20 @@ int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
 	if (len > LS_ETH_MTU - LS_IP_HDR_LEN)
 		return -1;
 
-	hop = ls_ip_next_hop(nif, dst);
-	if (hop == NULL)
-		return -1;
-	mac = ls_arp_lookup(&nif->arp, hop, now);
-	if (mac == NULL) {
-		ls_arp_request(nif, hop);
-		return -1;
+	if (ip_broadcast(dst)) {
+		mac = bcast;
+	} else {
+		/* Without an address we can only broadcast. */
+		if (ip_unset(nif->ip))
+			return -1;
+		hop = ls_ip_next_hop(nif, dst);
+		if (hop == NULL)
+			return -1;
+		mac = ls_arp_lookup(&nif->arp, hop, now);
+		if (mac == NULL) {
+			ls_arp_request(nif, hop);
+			return -1;
+		}
 	}
 
 	total = LS_IP_HDR_LEN + len;

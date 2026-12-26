@@ -114,7 +114,7 @@ static void answer(const unsigned char *src, unsigned int sport,
 	seg[3] = (unsigned char)query_port;
 	seg[4] = (unsigned char)(len >> 8);
 	seg[5] = (unsigned char)len;
-	ls_udp_input(&nif, src, seg, len, now);
+	ls_udp_input(&nif, src, nif.ip, seg, len, now);
 }
 
 static void ok(int ttl, int n, ls_time_t now)

@@ -254,10 +254,11 @@ Step 1: Fuzzing and CI
   [x] Done when: the CI run passes
 
 Step 2: Broadcast support
-  [ ] Send to 255.255.255.255 without an ARP lookup
-  [ ] While unconfigured, send from 0.0.0.0 and accept only UDP to
+  [x] Send to 255.255.255.255 without an ARP lookup
+  [x] While unconfigured, send from 0.0.0.0 and accept only UDP to
       port 68
-  [ ] Unit tests
+  [x] Once configured, still accept broadcasts to port 68
+  [x] Unit tests
 
 Step 3: DHCP messages (src/dhcp.c)
   [ ] Build DISCOVER and REQUEST

@@ -48,10 +48,11 @@ int ls_udp_send(struct ls_netif *nif, const unsigned char *dst,
 		const unsigned char *data, size_t len, ls_time_t now);
 
 /*
- * Handle a UDP datagram (the IPv4 payload) received from src.  Returns -1
- * if it was valid but nothing is bound to its port, otherwise 0.
+ * Handle a UDP datagram (the IPv4 payload) received from src and sent to
+ * dst.  Returns -1 if it was valid but nothing is bound to its port, otherwise 0.
  */
 int ls_udp_input(struct ls_netif *nif, const unsigned char *src,
-		 const unsigned char *seg, size_t len, ls_time_t now);
+		 const unsigned char *dst, const unsigned char *seg, size_t len,
+		 ls_time_t now);
 
 #endif

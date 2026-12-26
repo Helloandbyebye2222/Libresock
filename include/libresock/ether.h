@@ -25,7 +25,7 @@
 /* One network interface.  Addresses are stored in network byte order. */
 struct ls_netif {
 	unsigned char mac[LS_ETH_ALEN];
-	unsigned char ip[4];
+	unsigned char ip[4];	  /* all zero: unconfigured */
 	unsigned char netmask[4]; /* all zero: every host is on-link */
 	unsigned char gateway[4]; /* all zero: no gateway */
 	/* Transmit a complete frame.  Returns 0, or -1 on error. */

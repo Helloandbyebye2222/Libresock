@@ -86,6 +86,9 @@ void ls_arp_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 	unsigned int oper;
 	int for_us;
 
+	/* With no address there is nothing to answer or remember. */
+	if (ip_unset(nif->ip))
+		return;
 	/* len may be larger than needed because of Ethernet padding. */
 	if (len < LS_ARP_LEN || memcmp(pkt, fixed, sizeof(fixed)) != 0)
 		return;

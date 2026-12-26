@@ -74,7 +74,8 @@ int ls_udp_send(struct ls_netif *nif, const unsigned char *dst,
 }
 
 int ls_udp_input(struct ls_netif *nif, const unsigned char *src,
-		 const unsigned char *seg, size_t len, ls_time_t now)
+		 const unsigned char *dst, const unsigned char *seg, size_t len,
+		 ls_time_t now)
 {
 	struct ls_udp_peer peer;
 	struct ls_udp_port *p;
@@ -87,7 +88,7 @@ int ls_udp_input(struct ls_netif *nif, const unsigned char *src,
 	    total > LS_UDP_HDR_LEN + LS_UDP_MAX_DATA)
 		return 0;
 	if ((seg[6] || seg[7]) &&
-	    ls_checksum_pseudo(src, nif->ip, LS_IP_P_UDP, seg, total) != 0)
+	    ls_checksum_pseudo(src, dst, LS_IP_P_UDP, seg, total) != 0)
 		return 0;
 
 	memcpy(peer.ip, src, 4);

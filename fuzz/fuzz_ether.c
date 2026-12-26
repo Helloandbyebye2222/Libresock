@@ -98,14 +98,21 @@ static void peer_tcp(unsigned int flags, uint32_t seq, uint32_t ack)
 
 /*
  * One open connection (from PEER_PORT) and one waiting for the answer to
- * its SYN, with the peer's MAC address known.
+ * its SYN, with the peer's MAC address known.  Or, if not configured, no
+ * address and only the DHCP client port bound.
  */
-static void setup(void)
+static void setup(int configured)
 {
 	static const unsigned char netmask[4] = { 255, 255, 255, 0 };
 	static const unsigned char secret[LS_TCP_SECRET_LEN] = { 0 };
+	static const unsigned char zero[4] = { 0 };
 	unsigned char arp[42] = { 0 };
 
+	if (!configured) {
+		ls_netif_init(&nif, our_mac, zero, xmit, NULL);
+		ls_udp_bind(&nif, 68, udp_echo, NULL);
+		return;
+	}
 	ls_netif_init(&nif, our_mac, our_ip, xmit, NULL);
 	ls_netif_set_route(&nif, netmask, peer_ip);
 	ls_tcp_set_secret(&nif, secret);
@@ -185,11 +192,11 @@ static void repair(unsigned char *f, size_t len, unsigned int control)
 	}
 }
 
-int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
+static void run(const unsigned char *data, size_t size, int configured)
 {
 	ls_time_t now = 1;
 
-	setup();
+	setup(configured);
 	while (size >= 3) {
 		unsigned int control = data[0];
 		size_t len = get16(data + 1);
@@ -214,5 +221,12 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 		ls_ether_input(&nif, frame, len, now);
 		free(frame);
 	}
+}
+
+/* Every input is tried both with and without an address. */
+int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
+{
+	run(data, size, 1);
+	run(data, size, 0);
 	return 0;
 }

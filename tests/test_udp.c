@@ -10,6 +10,8 @@
 
 #include "libresock/checksum.h"
 #include "libresock/ether.h"
+#include "libresock/icmp.h"
+#include "libresock/ip.h"
 
 #define CHECK(x)                                                               \
 	do {                                                                   \
@@ -57,8 +59,98 @@ static void feed(struct ls_netif *nif, const unsigned char *seg, size_t len)
 	if (copy == NULL)
 		exit(1);
 	memcpy(copy, seg, len);
-	ls_udp_input(nif, peer_ip, copy, len, 0);
+	ls_udp_input(nif, peer_ip, our_ip, copy, len, 0);
 	free(copy);
+}
+
+/* A frame from the peer to our MAC, with a checksummed UDP datagram. */
+static void receive(struct ls_netif *nif, const unsigned char *dst,
+		    unsigned int proto, unsigned int port)
+{
+	unsigned char f[14 + 20 + 11] = { 0 };
+	unsigned char *ip = f + 14, *seg = ip + 20;
+	unsigned int sum;
+
+	memcpy(f, our_mac, 6);
+	f[6] = 2;
+	f[11] = 1;
+	f[12] = 8;
+	ip[0] = 0x45;
+	ip[3] = 20 + 11;
+	ip[8] = 64;
+	ip[9] = (unsigned char)proto;
+	memcpy(ip + 12, peer_ip, 4);
+	memcpy(ip + 16, dst, 4);
+	sum = ls_checksum(ip, 20);
+	ip[10] = (unsigned char)(sum >> 8);
+	ip[11] = (unsigned char)(sum & 0xff);
+	seg[1] = 67;
+	seg[3] = (unsigned char)port;
+	seg[5] = 11;
+	memcpy(seg + 8, "hi!", 3);
+	sum = ls_checksum_pseudo(peer_ip, dst, LS_IP_P_UDP, seg, 11);
+	seg[6] = (unsigned char)(sum >> 8);
+	seg[7] = (unsigned char)(sum & 0xff);
+	ls_ether_input(nif, f, sizeof(f), 0);
+}
+
+static void test_broadcast(void)
+{
+	static struct ls_netif nif;
+	static const unsigned char zero[4] = { 0 };
+	static const unsigned char all[6] = {
+		0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+	};
+	/* ARP request for 0.0.0.0 */
+	static const unsigned char arp[42] = {
+		0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 2,	0, 0, 0, 0,
+		1,    8,    6,	  0,	1,    8,    0,	6, 4, 0, 1,
+		2,    0,    0,	  0,	0,    1,    10, 0, 0, 1
+	};
+	int configured;
+
+	for (configured = 0; configured < 2; configured++) {
+		const unsigned char *ip = configured ? our_ip : zero;
+
+		ls_netif_init(&nif, our_mac, ip, fake_xmit, NULL);
+		CHECK(ls_udp_bind(&nif, 68, handler, NULL) == 0);
+		CHECK(ls_udp_bind(&nif, 7, handler, NULL) == 0);
+
+		/* Sent at once, with no ARP request. */
+		sent_count = 0;
+		CHECK(ls_udp_send(&nif, all, 68, 67, all, 3, 0) == 0);
+		CHECK(sent_count == 1);
+		CHECK(memcmp(sent, all, 6) == 0);
+		CHECK(sent[12] == 8 && sent[13] == 0);
+		CHECK(memcmp(sent + 26, ip, 4) == 0);
+		CHECK(memcmp(sent + 30, all, 4) == 0);
+
+		sent_count = 0;
+		got_count = 0;
+		receive(&nif, all, LS_IP_P_UDP, 68);
+		CHECK(got_count == 1 && got_len == 3);
+		receive(&nif, all, LS_IP_P_UDP, 7);
+		receive(&nif, all, LS_IP_P_UDP, 9);
+		CHECK(got_count == 1 && sent_count == 0);
+	}
+
+	ls_netif_init(&nif, our_mac, zero, fake_xmit, NULL);
+	CHECK(ls_udp_bind(&nif, 68, handler, NULL) == 0);
+	CHECK(ls_udp_bind(&nif, 7, handler, NULL) == 0);
+	sent_count = 0;
+	got_count = 0;
+	/* Unicast to the address being offered. */
+	receive(&nif, our_ip, LS_IP_P_UDP, 68);
+	CHECK(got_count == 1);
+	receive(&nif, our_ip, LS_IP_P_UDP, 7);
+	receive(&nif, our_ip, LS_IP_P_UDP, 9);
+	receive(&nif, our_ip, LS_IP_P_ICMP, 68);
+	receive(&nif, our_ip, LS_IP_P_TCP, 68);
+	ls_ether_input(&nif, arp, sizeof(arp), 0);
+	CHECK(got_count == 1 && sent_count == 0);
+	/* No unicast without an address, not even an ARP request. */
+	CHECK(ls_udp_send(&nif, peer_ip, 68, 67, all, 3, 0) == -1);
+	CHECK(sent_count == 0);
 }
 
 int main(void)
@@ -80,6 +172,9 @@ int main(void)
 	unsigned int sum, p;
 	size_t i;
 
+	test_broadcast();
+	got_count = 0;
+	sent_count = 0;
 	ls_netif_init(&nif, our_mac, our_ip, fake_xmit, NULL);
 	memcpy(pseudo + 12, seg, 11);
 	sum = ls_checksum(pseudo, sizeof(pseudo));

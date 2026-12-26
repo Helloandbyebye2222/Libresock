@@ -32,4 +32,16 @@ static __inline__ void put32(unsigned char *p, uint32_t v)
 	put16(p + 2, v & 0xffff);
 }
 
+/* 0.0.0.0: the interface has no address yet. */
+static __inline__ int ip_unset(const unsigned char *ip)
+{
+	return (ip[0] | ip[1] | ip[2] | ip[3]) == 0;
+}
+
+/* 255.255.255.255, the limited broadcast address */
+static __inline__ int ip_broadcast(const unsigned char *ip)
+{
+	return (ip[0] & ip[1] & ip[2] & ip[3]) == 0xff;
+}
+
 #endif
