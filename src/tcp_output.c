@@ -76,8 +76,7 @@ void ls_tcp_send_syn(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
 	c->timer = now;
 	/*
-	 * If the peer's MAC address is still unknown, only an ARP request
-	 * went out: try again soon, and time the SYN that does leave.
+	 * If the SYN could not be sent or held for ARP: try again soon, and time the SYN that does leave.
 	 */
 	if (emit_data(nif, c->ip, c->local_port, c->port, c->snd_una, 0, SYN,
 		      LS_TCP_WINDOW, NULL, 0, now) != 0) {

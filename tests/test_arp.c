@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "libresock/ether.h"
+#include "libresock/ip.h"
 
 #define CHECK(x)                                                               \
 	do {                                                                   \
@@ -68,6 +69,84 @@ static void rejects(struct ls_netif *nif, size_t off, unsigned char val)
 	CHECK(sent_count == before);
 }
 
+/* An ARP reply from 10.0.0.1. */
+static void answer(struct ls_netif *nif, ls_time_t now)
+{
+	unsigned char r[42];
+
+	memcpy(r, request, sizeof(r));
+	memcpy(r, our_mac, 6);
+	r[21] = 2;
+	memcpy(r + 38, nif->ip, 4);
+	feed(nif, r, sizeof(r), now);
+}
+
+static void test_pending(void)
+{
+	static const unsigned char other[4] = { 10, 0, 0, 9 };
+	static struct ls_netif nif;
+	unsigned char data[1] = { 0 };
+	int i;
+
+	ls_netif_init(&nif, our_mac, our_ip, fake_xmit, NULL);
+
+	/* Held, with one request; the fourth for a hop does not fit. */
+	sent_count = 0;
+	for (i = 0; i < LS_ARP_PER_HOP; i++) {
+		data[0] = (unsigned char)i;
+		CHECK(ls_ip_output(&nif, peer_ip, 17, data, 1, 0) == 0);
+	}
+	CHECK(ls_ip_output(&nif, peer_ip, 17, data, 1, 0) == -1);
+	CHECK(sent_count == 1 && sent[13] == 0x06);
+
+	/* The reply releases them in order. */
+	sent_count = 0;
+	answer(&nif, 10);
+	CHECK(sent_count == LS_ARP_PER_HOP && sent[13] == 0x00);
+	CHECK(sent[34] == LS_ARP_PER_HOP - 1);
+	CHECK(nif.arp.pending_count == 0);
+
+	/* No refresh while fresh, one per second close to expiry. */
+	sent_count = 0;
+	ls_ip_output(&nif, peer_ip, 17, data, 1, 100);
+	CHECK(sent_count == 1);
+	sent_count = 0;
+	i = 10 + LS_ARP_TTL - LS_ARP_REFRESH;
+	ls_ip_output(&nif, peer_ip, 17, data, 1, i);
+	ls_ip_output(&nif, peer_ip, 17, data, 1, i + 1);
+	CHECK(sent_count == 3); /* one request, two packets */
+
+	/* Requests repeat, then the packet is given up. */
+	sent_count = 0;
+	CHECK(ls_ip_output(&nif, other, 17, data, 1, 0) == 0);
+	ls_arp_tick(&nif, LS_ARP_RETRY - 1);
+	CHECK(sent_count == 1);
+	ls_arp_tick(&nif, LS_ARP_RETRY);
+	CHECK(sent_count == 2);
+	ls_arp_tick(&nif, LS_ARP_HOLD);
+	CHECK(sent_count == 2 && nif.arp.pending_count == 0);
+
+	/* The queue is bounded across hops. */
+	for (i = 0; i < LS_ARP_PENDING + 1; i++) {
+		unsigned char ip[4] = { 10, 0, 0, 20 };
+
+		ip[3] = (unsigned char)(20 + i);
+		CHECK(ls_ip_output(&nif, ip, 17, data, 1, 0) ==
+		      (i < LS_ARP_PENDING ? 0 : -1));
+	}
+
+	/* Nothing stale or from an old address is sent. */
+	for (i = 0; i < 2; i++) {
+		ls_netif_init(&nif, our_mac, our_ip, fake_xmit, NULL);
+		ls_ip_output(&nif, peer_ip, 17, data, 1, 0);
+		if (i == 1)
+			nif.ip[3] = 3;
+		sent_count = 0;
+		answer(&nif, i == 0 ? LS_ARP_HOLD : 10);
+		CHECK(sent_count == 0 && nif.arp.pending_count == 0);
+	}
+}
+
 int main(void)
 {
 	static struct ls_netif nif;
@@ -117,6 +196,8 @@ int main(void)
 	}
 	CHECK(ls_arp_lookup(&nif.arp, peer_ip, 140) == NULL);
 	CHECK(ls_arp_lookup(&nif.arp, f + 28, 140) != NULL);
+
+	test_pending();
 
 	printf("%s\n", bad ? "ARP tests failed" : "ARP tests passed");
 	return bad != 0;

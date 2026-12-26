@@ -74,6 +74,115 @@ void ls_arp_request(struct ls_netif *nif, const unsigned char *ip)
 	ls_ether_output(nif, bcast, LS_ETH_P_ARP, req, sizeof(req));
 }
 
+const unsigned char *ls_arp_resolve(struct ls_netif *nif,
+				    const unsigned char *ip, ls_time_t now)
+{
+	struct ls_arp_entry *e = find(&nif->arp, ip);
+
+	if (e == NULL || expired(e, now))
+		return NULL;
+	if (now - e->updated >= LS_ARP_TTL - LS_ARP_REFRESH &&
+	    (!e->refreshing || now - e->asked >= LS_ARP_RETRY)) {
+		e->refreshing = 1;
+		e->asked = now;
+		ls_arp_request(nif, ip);
+	}
+	return e->mac;
+}
+
+static void unhold(struct ls_arp_cache *c, int i)
+{
+	c->pending_count--;
+	memmove(&c->pending[i], &c->pending[i + 1],
+		(size_t)(c->pending_count - i) * sizeof(c->pending[0]));
+}
+
+static void drop_stale(struct ls_arp_cache *c, ls_time_t now)
+{
+	int i = 0;
+
+	while (i < c->pending_count)
+		if (now - c->pending[i].queued >= LS_ARP_HOLD)
+			unhold(c, i);
+		else
+			i++;
+}
+
+int ls_arp_hold(struct ls_netif *nif, const unsigned char *ip,
+		const unsigned char *pkt, size_t len, ls_time_t now)
+{
+	struct ls_arp_cache *c = &nif->arp;
+	struct ls_arp_pending *p;
+	ls_time_t asked = 0;
+	int i, same = 0;
+
+	drop_stale(c, now);
+	for (i = 0; i < c->pending_count; i++)
+		if (memcmp(c->pending[i].hop, ip, 4) == 0) {
+			asked = c->pending[i].asked;
+			same++;
+		}
+	if (len > LS_ARP_MAX_PACKET || same >= LS_ARP_PER_HOP ||
+	    c->pending_count >= LS_ARP_PENDING) {
+		if (same == 0)
+			ls_arp_request(nif, ip);
+		return -1;
+	}
+
+	p = &c->pending[c->pending_count++];
+	memcpy(p->hop, ip, 4);
+	memcpy(p->pkt, pkt, len);
+	p->len = len;
+	p->queued = now;
+	p->asked = asked;
+	if (same == 0 || now - asked >= LS_ARP_RETRY) {
+		for (i = 0; i < c->pending_count; i++)
+			if (memcmp(c->pending[i].hop, ip, 4) == 0)
+				c->pending[i].asked = now;
+		ls_arp_request(nif, ip);
+	}
+	return 0;
+}
+
+void ls_arp_tick(struct ls_netif *nif, ls_time_t now)
+{
+	struct ls_arp_cache *c = &nif->arp;
+	int i, j;
+
+	drop_stale(c, now);
+	for (i = 0; i < c->pending_count; i++) {
+		if (now - c->pending[i].asked < LS_ARP_RETRY)
+			continue;
+		for (j = i; j < c->pending_count; j++)
+			if (memcmp(c->pending[j].hop, c->pending[i].hop, 4) ==
+			    0)
+				c->pending[j].asked = now;
+		ls_arp_request(nif, c->pending[i].hop);
+	}
+}
+
+/* Send the packets that waited for ip, oldest first. */
+static void release(struct ls_netif *nif, const unsigned char *ip,
+		    const unsigned char *mac, ls_time_t now)
+{
+	struct ls_arp_cache *c = &nif->arp;
+	int i = 0;
+
+	drop_stale(c, now);
+	while (i < c->pending_count) {
+		const struct ls_arp_pending *p = &c->pending[i];
+
+		if (memcmp(p->hop, ip, 4) != 0) {
+			i++;
+			continue;
+		}
+		/* Not if our address changed while it waited. */
+		if (memcmp(p->pkt + 12, nif->ip, 4) == 0)
+			ls_ether_output(nif, mac, LS_ETH_P_IP, p->pkt, p->len);
+		unhold(c, i);
+	}
+}
+
 void ls_arp_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 		  ls_time_t now)
 {
@@ -124,6 +233,8 @@ void ls_arp_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 			memcpy(e->ip, spa, 4);
 			memcpy(e->mac, sha, 6);
 			e->updated = now;
+			e->refreshing = 0;
+			release(nif, spa, sha, now);
 		}
 	}
 

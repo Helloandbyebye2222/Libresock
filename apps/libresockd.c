@@ -595,6 +595,7 @@ int main(int argc, char **argv)
 			if (!lost())
 				ls_ether_input(&nif, buf, (size_t)n, now);
 		}
+		ls_arp_tick(&nif, now);
 		ls_tcp_tick(&nif, now);
 		if (use_dhcp)
 			ls_dhcp_tick(&dhcp, now);

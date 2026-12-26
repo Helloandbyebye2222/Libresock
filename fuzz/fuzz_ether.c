@@ -215,6 +215,7 @@ static void run(const unsigned char *data, size_t size, int configured)
 		size -= len;
 		if (control & LATER) {
 			now += (ls_time_t)(control >> 5) * 700 + 1;
+			ls_arp_tick(&nif, now);
 			ls_tcp_tick(&nif, now);
 		}
 		repair(frame, len, control);

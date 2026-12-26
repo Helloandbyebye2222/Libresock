@@ -297,11 +297,11 @@ libresock 0.08 checklist
 Each finished step is ticked here, then committed and pushed.
 
 Step 1: ARP pending queue
-  [ ] Hold a few packets per unresolved next hop and send them when the
+  [x] Hold a few packets per unresolved next hop and send them when the
       reply arrives
-  [ ] Give up on held packets after a timeout
-  [ ] Ask again for an entry in use before it expires
-  [ ] Unit tests
+  [x] Give up on held packets after a timeout
+  [x] Ask again for an entry in use before it expires
+  [x] Unit tests
 
 Step 2: Selective acknowledgement (RFC 2018)
   [ ] Parse TCP options with strict bounds checks and negotiate

@@ -778,10 +778,11 @@ int main(void)
 		CHECK(sent_count == LS_TCP_RETRIES && closes == 1);
 		CHECK(last_error == LS_TCP_TIMED_OUT);
 
-		/* Unknown MAC address: ARP first, then retry quickly. */
+		/* Unknown MAC address: ARP first, the SYN waits for it. */
 		reset();
 		c = ls_tcp_connect(&nif, absent, 80, handler, NULL, 0);
-		CHECK(sent[13] == 6 && c->rto == LS_TCP_MIN_RTO);
+		CHECK(sent[13] == 6 && c->rto == LS_TCP_INIT_RTO);
+		CHECK(c->syn_tx == 1 && nif.arp.pending_count == 1);
 
 		/* Giving up before the answer. */
 		ls_tcp_close(&nif, c, 0);

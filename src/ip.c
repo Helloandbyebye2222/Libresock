@@ -115,11 +115,7 @@ int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
 		hop = ls_ip_next_hop(nif, dst);
 		if (hop == NULL)
 			return -1;
-		mac = ls_arp_lookup(&nif->arp, hop, now);
-		if (mac == NULL) {
-			ls_arp_request(nif, hop);
-			return -1;
-		}
+		mac = ls_arp_resolve(nif, hop, now);
 	}
 
 	total = LS_IP_HDR_LEN + len;
@@ -136,5 +132,7 @@ int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
 	put16(pkt + 10, sum);
 	memcpy(pkt + LS_IP_HDR_LEN, payload, len);
 
+	if (mac == NULL)
+		return ls_arp_hold(nif, hop, pkt, total, now);
 	return ls_ether_output(nif, mac, LS_ETH_P_IP, pkt, total);
 }

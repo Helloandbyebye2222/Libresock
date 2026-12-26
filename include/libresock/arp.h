@@ -13,16 +13,34 @@
 #define LS_ARP_LEN	  28
 #define LS_ARP_CACHE_SIZE 32
 #define LS_ARP_TTL	  300000 /* milliseconds */
+#define LS_ARP_REFRESH	  30000	 /* ask again this long before expiry */
+#define LS_ARP_RETRY	  1000	 /* between requests for one address */
+#define LS_ARP_HOLD	  3000	 /* how long a packet waits for a reply */
+#define LS_ARP_PENDING	  8	 /* packets held in all */
+#define LS_ARP_PER_HOP	  3	 /* and for one next hop */
+#define LS_ARP_MAX_PACKET 1500
 
 struct ls_arp_entry {
 	int used;
 	unsigned char ip[4];
 	unsigned char mac[6];
 	ls_time_t updated;
+	int refreshing;	 /* asked again since the last update */
+	ls_time_t asked; /* when, if refreshing */
+};
+
+/* An IPv4 packet waiting for its next hop's MAC address. */
+struct ls_arp_pending {
+	unsigned char hop[4];
+	ls_time_t queued, asked;
+	size_t len;
+	unsigned char pkt[LS_ARP_MAX_PACKET];
 };
 
 struct ls_arp_cache {
 	struct ls_arp_entry entry[LS_ARP_CACHE_SIZE];
+	struct ls_arp_pending pending[LS_ARP_PENDING]; /* oldest first */
+	int pending_count;
 };
 
 struct ls_netif;
@@ -37,5 +55,22 @@ void ls_arp_request(struct ls_netif *nif, const unsigned char *ip);
 /* Return the MAC address cached for ip, or NULL if unknown or expired. */
 const unsigned char *ls_arp_lookup(const struct ls_arp_cache *cache,
 				   const unsigned char *ip, ls_time_t now);
+
+/*
+ * The MAC address for sending to ip now, or NULL if unknown.  An entry
+ * that is about to expire is asked for again.
+ */
+const unsigned char *ls_arp_resolve(struct ls_netif *nif,
+				    const unsigned char *ip, ls_time_t now);
+
+/*
+ * Keep a copy of an IPv4 packet until ip's MAC address is known, and ask
+ * for it.  Returns 0, or -1 if there is no room (a request is still sent).
+ */
+int ls_arp_hold(struct ls_netif *nif, const unsigned char *ip,
+		const unsigned char *pkt, size_t len, ls_time_t now);
+
+/* Repeat requests for held packets and drop those that waited too long. */
+void ls_arp_tick(struct ls_netif *nif, ls_time_t now);
 
 #endif
