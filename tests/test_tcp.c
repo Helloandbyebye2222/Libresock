@@ -247,13 +247,16 @@ static void test_fast_recovery(void)
 	ack_to(n + 1072, 21);
 	CHECK(conn->cwnd == 6 * 536 && conn->snd_nxt == n + 8 * 536);
 
-	/* Segments 3 and 5 are lost. */
-	for (i = 0; i < 3; i++)
-		ack_to(n + 1072, 30);
+	/* Segments 3 and 5 are lost.  Early duplicates send new data. */
+	ack_to(n + 1072, 30);
+	CHECK(sent_count == 1 && S_SEQ == n + 8 * 536);
+	ack_to(n + 1072, 30);
+	CHECK(sent_count == 1 && S_SEQ == n + 9 * 536);
+	ack_to(n + 1072, 30);
 	CHECK(sent_count == 1 && S_SEQ == n + 1072);
 	CHECK(conn->ssthresh == 3 * 536 && conn->cwnd == 6 * 536);
 	ack_to(n + 1072, 31);
-	CHECK(conn->cwnd == 7 * 536 && sent_count == 1);
+	CHECK(conn->cwnd == 7 * 536);
 
 	/* A partial ACK resends the second loss at once. */
 	ack_to(n + 4 * 536, 40);

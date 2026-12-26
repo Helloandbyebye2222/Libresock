@@ -103,6 +103,7 @@ struct ls_tcp_conn {
 	ls_time_t last_send;		/* when data was last sent */
 	int recovery;			/* LS_TCP_REC_*: repairing a loss */
 	uint32_t recover;		/* snd_nxt when it was noticed */
+	unsigned int limited;		/* bytes sent by limited transmit */
 	size_t snd_len, rcv_len;	/* bytes held in the buffers */
 	int ooo_count;
 	struct ls_tcp_range ooo[LS_TCP_OOO];

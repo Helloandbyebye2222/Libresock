@@ -176,6 +176,13 @@ void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 	for (;;) {
 		off = in_flight(c);
 		wnd = c->cwnd < c->snd_wnd ? c->cwnd : c->snd_wnd;
+		/* Limited transmit: one new segment per early duplicate. */
+		if (c->recovery == LS_TCP_REC_NONE && c->dupacks > 0 &&
+		    c->dupacks < 3 && c->cwnd < c->snd_wnd) {
+			wnd = c->cwnd + (size_t)c->dupacks * c->mss;
+			if (wnd > c->snd_wnd)
+				wnd = c->snd_wnd;
+		}
 		if (off >= c->snd_len || off >= wnd)
 			break;
 		want = c->snd_len - off;
@@ -186,6 +193,8 @@ void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 		if (n < want && off > 0 && c->cwnd < c->snd_wnd)
 			break;
 		c->last_send = now;
+		if (off + n > c->cwnd)
+			c->limited += (unsigned int)n;
 		segment(nif, c, c->snd_nxt, ACK | PSH, c->sndbuf + off, n, now);
 		c->snd_nxt += (uint32_t)n;
 		ls_tcp_rtt_begin(c, c->snd_nxt, now);

@@ -1,5 +1,6 @@
 /*
- * libresock - TCP congestion control (RFC 5681, NewReno from RFC 6582)
+ * libresock - TCP congestion control (RFC 5681), with NewReno (RFC 6582)
+ * and limited transmit (RFC 3042)
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (C) 2026 Alexander
@@ -23,12 +24,16 @@ void ls_tcp_cc_init(struct ls_tcp_conn *c)
 	c->ssthresh = CWND_MAX;
 	c->recovery = LS_TCP_REC_NONE;
 	c->recover = c->snd_una;
+	c->limited = 0;
 }
 
 /* Half of what was in flight, but at least two segments (equation 4). */
 static unsigned int half_flight(const struct ls_tcp_conn *c)
 {
+	/* Limited transmit data does not count (RFC 3042). */
 	unsigned int flight = (unsigned int)(c->snd_nxt - c->snd_una);
+
+	flight = flight > c->limited ? flight - c->limited : 0;
 
 	return flight / 2 > 2 * c->mss ? flight / 2 : 2 * c->mss;
 }
@@ -43,6 +48,7 @@ void ls_tcp_cc_timeout(struct ls_tcp_conn *c)
 	c->recovery = LS_TCP_REC_TIMEOUT;
 	c->recover = c->snd_nxt;
 	c->dupacks = 0;
+	c->limited = 0;
 }
 
 /* snd_una advanced by acked bytes. */
@@ -51,6 +57,7 @@ int ls_tcp_cc_ack(struct ls_tcp_conn *c, unsigned int acked)
 	unsigned int add;
 	int again = 0;
 
+	c->limited = 0;
 	if (c->recovery == LS_TCP_REC_NONE) {
 		/* Keep up, so that old values never wrap round. */
 		if (SEQ_GT(c->snd_una, c->recover))
