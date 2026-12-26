@@ -30,8 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - run: pipx install clang-format==23.1.8
-      - run: make format-check CLANG_FORMAT="$HOME/.local/bin/clang-format"
+      - run: make format-check CLANG_FORMAT="pipx run clang-format==23.1.8"
 
   fuzz:
     runs-on: ubuntu-24.04
