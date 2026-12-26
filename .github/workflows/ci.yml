@@ -1,0 +1,40 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v5
+      - run: make CC=${{ matrix.cc }}
+      - run: make check CC=${{ matrix.cc }}
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: >
+          make check CFLAGS="-std=gnu89 -Wall -Wextra
+          -Wdeclaration-after-statement -g -fsanitize=address,undefined
+          -fno-sanitize-recover=all"
+
+  format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: pipx install clang-format==23.1.8
+      - run: make format-check CLANG_FORMAT="$HOME/.local/bin/clang-format"
+
+  fuzz:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: make fuzz FUZZ_TIME=60
