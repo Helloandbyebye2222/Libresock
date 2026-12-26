@@ -13,6 +13,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "libresock/dns.h"
 #include "libresock/dump.h"
 #include "libresock/ether.h"
 #include "libresock/ip.h"
@@ -148,6 +149,82 @@ static void tcp_client(struct ls_netif *nif, struct ls_tcp_conn *c,
 		ls_tcp_close(nif, c, now);
 }
 
+/* Split "name:port".  Returns 0 or -1. */
+static int parse_name(const char *s, char *name, size_t size,
+		      unsigned int *port)
+{
+	const char *colon = strrchr(s, ':');
+	size_t len;
+	unsigned int p;
+	char end;
+
+	if (colon == NULL)
+		return -1;
+	len = (size_t)(colon - s);
+	if (len == 0 || len >= size ||
+	    sscanf(colon + 1, "%5u%c", &p, &end) != 1 || p == 0 || p > 0xffff)
+		return -1;
+	memcpy(name, s, len);
+	name[len] = '\0';
+	/* Only digits and dots: a mistyped address, not a name. */
+	if (strspn(name, "0123456789.") == len)
+		return -1;
+	*port = p;
+	return 0;
+}
+
+static unsigned int peer_port;
+static int failed;		/* the -c demo cannot go on */
+
+static void connect_to(struct ls_netif *nif, const unsigned char *ip,
+		       ls_time_t now)
+{
+	if (ls_ip_next_hop(nif, ip) == NULL) {
+		fprintf(stderr, "libresockd: no route to %u.%u.%u.%u (use -g)\n",
+			ip[0], ip[1], ip[2], ip[3]);
+		failed = 1;
+	} else if (ls_tcp_connect(nif, ip, peer_port, tcp_client, NULL,
+				  now) == NULL) {
+		fprintf(stderr, "libresockd: cannot connect to %u.%u.%u.%u\n",
+			ip[0], ip[1], ip[2], ip[3]);
+		failed = 1;
+	}
+}
+
+static const char *dns_error(enum ls_dns_status status)
+{
+	switch (status) {
+	case LS_DNS_NO_NAME:
+		return "no such name";
+	case LS_DNS_NO_ADDRESS:
+		return "no IPv4 address";
+	case LS_DNS_SERVER_FAILURE:
+		return "server failure";
+	case LS_DNS_TRUNCATED:
+		return "reply too long";
+	case LS_DNS_TIMEOUT:
+		return "timed out";
+	default:
+		return "lookup failed";
+	}
+}
+
+static void resolved(struct ls_netif *nif, const char *name,
+		     enum ls_dns_status status, const unsigned char *ip,
+		     ls_time_t now, void *ctx)
+{
+	(void)ctx;
+	if (status != LS_DNS_OK) {
+		fprintf(stderr, "libresockd: %s: %s\n", name,
+			dns_error(status));
+		failed = 1;
+		return;
+	}
+	printf("dns: %s is %u.%u.%u.%u\n", name, ip[0], ip[1], ip[2], ip[3]);
+	fflush(stdout);
+	connect_to(nif, ip, now);
+}
+
 /* Parse "a.b.c.d".  Returns 0 or -1. */
 static int parse_ip(const char *s, unsigned char *ip)
 {
@@ -193,7 +270,10 @@ int main(int argc, char **argv)
 	unsigned char netmask[4] = { 255, 255, 255, 0 };
 	unsigned char gateway[4] = { 0 };
 	unsigned char secret[LS_TCP_SECRET_LEN];
-	unsigned int peer_port = 0;
+	static struct ls_dns dns;
+	unsigned char server[4];
+	char name[LS_DNS_MAX_NAME + 2];	/* room for a trailing dot */
+	int have_server = 0, by_name = 0;
 	struct timespec ts;
 	int verbose = 0;
 	int fd, i = 1;
@@ -217,10 +297,18 @@ int main(int argc, char **argv)
 			}
 		} else if (strcmp(opt, "-c") == 0) {
 			target = val;
-			if (parse_target(val, peer, &peer_port) != 0) {
+			by_name = parse_target(val, peer, &peer_port) != 0;
+			if (by_name && parse_name(val, name, sizeof(name),
+						  &peer_port) != 0) {
 				fprintf(stderr, "libresockd: bad address %s\n", val);
 				return 2;
 			}
+		} else if (strcmp(opt, "-d") == 0) {
+			if (parse_ip(val, server) != 0) {
+				fprintf(stderr, "libresockd: bad server %s\n", val);
+				return 2;
+			}
+			have_server = 1;
 		} else if (strcmp(opt, "-m") == 0) {
 			if (parse_ip(val, netmask) != 0) {
 				fprintf(stderr, "libresockd: bad netmask %s\n", val);
@@ -250,7 +338,12 @@ int main(int argc, char **argv)
 		fprintf(stderr, "libresockd: bad netmask or gateway\n");
 		return 2;
 	}
-	if (target != NULL && ls_ip_next_hop(&nif, peer) == NULL) {
+	if (by_name && !have_server) {
+		fprintf(stderr, "libresockd: %s needs a DNS server (use -d)\n",
+			target);
+		return 2;
+	}
+	if (target != NULL && !by_name && ls_ip_next_hop(&nif, peer) == NULL) {
 		fprintf(stderr, "libresockd: no route to %s (use -g)\n", target);
 		return 2;
 	}
@@ -268,20 +361,36 @@ int main(int argc, char **argv)
 		fprintf(stderr, "libresockd: cannot listen\n");
 		return 1;
 	}
+	if (have_server) {
+		unsigned char key[16];
+
+		if (random_bytes(key, sizeof(key)) != 0) {
+			fprintf(stderr, "libresockd: cannot read /dev/urandom\n");
+			return 1;
+		}
+		if (ls_dns_init(&dns, &nif, server, key) != 0) {
+			fprintf(stderr, "libresockd: cannot reach the DNS server\n");
+			return 2;
+		}
+	}
 	printf("libresockd 0.03: 10.0.0.2 on %s\n", ifname);
 	fflush(stdout);
 
 	if (target != NULL) {
-		if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0 ||
-		    ls_tcp_connect(&nif, peer, peer_port, tcp_client, NULL,
-				   to_ms(&ts)) == NULL) {
-			fprintf(stderr, "libresockd: cannot connect to %s\n",
-				target);
+		if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+			perror("libresockd: clock_gettime");
 			return 1;
+		}
+		if (!by_name) {
+			connect_to(&nif, peer, to_ms(&ts));
+		} else if (ls_dns_resolve(&dns, name, resolved, NULL,
+					  to_ms(&ts)) != 0) {
+			fprintf(stderr, "libresockd: bad name %s\n", name);
+			return 2;
 		}
 	}
 
-	for (;;) {
+	while (!failed) {
 		struct pollfd p;
 		ls_time_t now;
 		int ready;
@@ -316,6 +425,8 @@ int main(int argc, char **argv)
 					       now);
 		}
 		ls_tcp_tick(&nif, now);
+		if (have_server)
+			ls_dns_tick(&dns, now);
 	}
 
 	close(fd);
@@ -323,6 +434,7 @@ int main(int argc, char **argv)
 
 usage:
 	fprintf(stderr, "usage: %s [-v] [-l percent] [-m netmask] [-g gateway]"
-		" [-c address:port] [interface]\n", argv[0]);
+		" [-d server]"
+		" [-c host:port] [interface]\n", argv[0]);
 	return 2;
 }

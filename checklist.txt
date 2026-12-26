@@ -139,9 +139,9 @@ Step 2: Resolver
   [x] Done when: the tests pass and lookups survive simulated loss
 
 Step 3: libresockd
-  [ ] -d server option
-  [ ] -c accepts a host name as well as an address
-  [ ] Done when: "libresockd -g 10.0.0.1 -d 1.1.1.1 -c example.com:80"
+  [x] -d server option
+  [x] -c accepts a host name as well as an address
+  [x] Done when: "libresockd -g 10.0.0.1 -d 1.1.1.1 -c example.com:80"
       connects
 
 Release 0.04
