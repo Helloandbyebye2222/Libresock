@@ -199,18 +199,18 @@ Step 1: Remember path MTUs
   [x] Unit tests: reuse and replacement
 
 Step 2: Probe for a larger MTU (simplified RFC 4821)
-  [ ] Start 10 minutes after the last reduction (RFC 1191)
-  [ ] Probe with one larger segment of real data: the ceiling first,
+  [x] Start 10 minutes after the last reduction (RFC 1191)
+  [x] Probe with one larger segment of real data: the ceiling first,
       then a binary search until the gap is under 32 bytes
-  [ ] Acknowledged: raise the MSS and update the cache
-  [ ] Lost, or answered by ICMP: resend at the old size, leave the
-      congestion window alone and wait before probing again
-  [ ] Probe only when established, not recovering, and with data and
+  [x] Acknowledged: raise the MSS and update the cache
+  [x] Lost, or answered by ICMP: resend at the old size, leave the
+      congestion window alone and wait 5 seconds before the next size
+  [x] Probe only when established, not recovering, and with data and
       window for the probe plus 3 more segments
-
-Step 3: Test
-  [ ] Unit tests: a successful probe, and one lost to duplicate ACKs,
+  [x] Unit tests: a successful probe, and one lost to duplicate ACKs,
       a timeout or ICMP
+
+Step 3: Live test
   [ ] Configurable wait, and libresockd -p SECONDS
   [ ] Done when: during a -s transfer, the MSS goes back up after the
       route MTU is restored

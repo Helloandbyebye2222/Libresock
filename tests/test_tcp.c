@@ -29,6 +29,7 @@
 
 static struct ls_netif nif;
 static unsigned char sent[1600];
+static size_t first_len; /* data in the first frame sent */
 static int sent_count, accepts, peer_closes, closes, bad;
 static int auto_close;
 static unsigned int window = 8192;
@@ -44,6 +45,8 @@ static int fake_xmit(void *ctx, const unsigned char *frame, size_t len)
 {
 	(void)ctx;
 	memcpy(sent, frame, len);
+	if (sent_count == 0)
+		first_len = len - 54;
 	sent_count++;
 	return 0;
 }
@@ -401,6 +404,9 @@ static void test_pmtu_cache(void)
 	c = ls_tcp_connect(&nif, peer_ip, 4000, handler, NULL, 30);
 	feed(S_SPORT, 7000, S_SEQ + 1, SYN | ACK, 0, 0, 40);
 	CHECK(c->mss == 960 && c->peer_mss == 1460);
+	/* No probe until 10 minutes after the reduction, at 20. */
+	CHECK(ls_tcp_probe_next(c, 20 + LS_TCP_PROBE_WAIT - 1) == 0);
+	CHECK(ls_tcp_probe_next(c, 20 + LS_TCP_PROBE_WAIT) == 1460);
 	/* The peer's limit still wins when it is smaller. */
 	CHECK(ls_tcp_pmtu_mss(&nif, peer_ip, 700) == 700);
 
@@ -415,6 +421,92 @@ static void test_pmtu_cache(void)
 	CHECK(ls_tcp_pmtu_mss(&nif, ip, 1460) == 900);
 	ip[3] = 0;
 	CHECK(ls_tcp_pmtu_mss(&nif, ip, 1460) == 1460);
+}
+
+/* 8192 bytes to send at MSS 960, with a probe of 1460 due. */
+static uint32_t open_probe(void)
+{
+	uint32_t n;
+
+	reset();
+	n = open_conn();
+	conn->mss = 960;
+	conn->peer_mss = 1460;
+	conn->cwnd = 8192;
+	conn->probe_wait = 0;
+	sent_count = 0;
+	ls_tcp_send(&nif, conn, bulk, sizeof(bulk), 10);
+	return n;
+}
+
+static void dupacks(uint32_t ack, int count)
+{
+	sent_count = 0;
+	while (count-- > 0)
+		feed(9, 1001, ack, ACK, 0, 0, 20);
+}
+
+static void test_probe(void)
+{
+	unsigned int cwnd, rto;
+	uint32_t n;
+
+	n = open_probe();
+	CHECK(conn->probe_size == 1460 && first_len == 1460);
+	CHECK(sent_count > 3);
+	ack_to(n + 1460, 20);
+	CHECK(conn->mss == 1460 && conn->probe_size == 0);
+
+	/* Lost, seen by duplicate ACKs: resent small, window kept. */
+	n = open_probe();
+	cwnd = conn->cwnd;
+	dupacks(n, 3);
+	CHECK(conn->probe_size == 0 && conn->probe_bad == 1460);
+	CHECK(first_len == 960 && conn->cwnd == cwnd && conn->mss == 960);
+	ack_to(n + 960, 30);
+	CHECK(first_len == 960);
+	ack_to(conn->snd_nxt, 40);
+	CHECK(conn->recovery == LS_TCP_REC_NONE);
+	/* Binary search, after the short wait. */
+	CHECK(ls_tcp_probe_next(conn, 20 + LS_TCP_PROBE_GAP - 1) == 0);
+	CHECK(ls_tcp_probe_next(conn, 20 + LS_TCP_PROBE_GAP) == 1210);
+
+	/* Lost, seen by the timer: no backoff. */
+	open_probe();
+	cwnd = conn->cwnd;
+	rto = conn->rto;
+	sent_count = 0;
+	ls_tcp_tick(&nif, 10 + rto);
+	CHECK(conn->probe_bad == 1460 && first_len == 960);
+	CHECK(conn->cwnd == cwnd && conn->rto == rto && conn->retries == 0);
+
+	/* A router's answer narrows the search. */
+	n = open_probe();
+	too_big(n, 1240, 0, 0, 36);
+	CHECK(conn->mss == 960 && conn->probe_bad == 1201);
+	ack_to(conn->snd_nxt, 30);
+	CHECK(ls_tcp_probe_next(conn, 20 + LS_TCP_PROBE_GAP) == 1200);
+
+	/* The search ends when the gap is small, for 10 minutes. */
+	n = open_probe();
+	conn->probe_bad = 1480;
+	conn->mss = 1440;
+	ack_to(n + 1460, 20);
+	CHECK(conn->mss == 1460 && conn->probe_wait == LS_TCP_PROBE_WAIT);
+	open_probe();
+	conn->probe_bad = 980;
+	dupacks(conn->probe_seq, 3);
+	CHECK(conn->probe_bad == 0 && conn->probe_wait == LS_TCP_PROBE_WAIT);
+
+	/* An older loss: the probe is dropped, not judged. */
+	n = open_probe();
+	ack_to(n + 1460, 20);
+	conn->probe_size = 1460;
+	conn->probe_seq = conn->snd_una + 960;
+	cwnd = conn->cwnd;
+	dupacks(conn->snd_una, 3);
+	CHECK(conn->probe_size == 0 && conn->probe_bad == 0);
+	CHECK(conn->recovery == LS_TCP_REC_FAST && conn->cwnd < cwnd);
 }
 
 int main(void)
@@ -789,6 +881,7 @@ int main(void)
 
 	test_frag_needed();
 	test_pmtu_cache();
+	test_probe();
 	test_window();
 	test_timeout();
 	test_fast_recovery();

@@ -15,7 +15,10 @@
 #define LS_TCP_HDR_LEN	  20
 #define LS_TCP_CONNS	  16
 #define LS_TCP_LISTENERS  8
-#define LS_TCP_PMTUS	  16 /* remembered paths */
+#define LS_TCP_PMTUS	  16	 /* remembered paths */
+#define LS_TCP_PROBE_WAIT 600000 /* before trying a larger size again */
+#define LS_TCP_PROBE_GAP  5000	 /* after a probe was not answered */
+#define LS_TCP_PROBE_STEP 32	 /* close enough: stop searching */
 #define LS_TCP_SECRET_LEN 16
 #define LS_TCP_EPHEMERAL  49152 /* first local port for connect */
 #define LS_TCP_MSS	  1460
@@ -94,7 +97,14 @@ struct ls_tcp_conn {
 	uint32_t rcv_nxt;	   /* next expected from the peer */
 	unsigned int mss;	   /* the size we send now */
 	unsigned int peer_mss;	   /* the peer's limit */
-	ls_time_t timer;	   /* last transmission or activity */
+	/* Probing for a larger MSS (RFC 4821). */
+	unsigned int probe_size; /* of the probe in flight; 0: none */
+	unsigned int probe_bad;	 /* smallest size that failed, or 0 */
+	unsigned int probe_hint; /* size a router suggested, or 0 */
+	uint32_t probe_seq;	 /* where the probe starts */
+	ls_time_t probe_from;	 /* probe again once probe_wait */
+	ls_time_t probe_wait;	 /* has passed since probe_from */
+	ls_time_t timer;	 /* last transmission or activity */
 	int retries;
 	unsigned int rto;	   /* current timeout, ms */
 	unsigned int srtt, rttvar; /* smoothed estimate; 0: none yet */

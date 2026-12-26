@@ -161,6 +161,8 @@ void ls_tcp_rtt_end(struct ls_tcp_conn *c, ls_time_t now)
 void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
 	size_t off, n, wnd, want;
+	size_t need;
+	unsigned int probe;
 	int idle;
 
 	if (c->state == LS_TCP_SYN_SENT || c->state == LS_TCP_SYN_RCVD ||
@@ -185,9 +187,21 @@ void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 		if (want > c->mss)
 			want = c->mss;
 		n = wnd - off < want ? wnd - off : want;
-		/* Do not cut a segment short just to fill cwnd. */
-		if (n < want && off > 0 && c->cwnd < c->snd_wnd)
+		probe = ls_tcp_probe_next(c, now);
+		/* A probe goes with 3 segments behind it, to show a loss. */
+		need = probe + 3 * (size_t)c->mss;
+		if (probe != 0 && c->dupacks == 0 && c->snd_len - off >= need &&
+		    wnd >= need) {
+			/* Hold back until the window has room. */
+			if (off + need > wnd)
+				break;
+			c->probe_size = probe;
+			c->probe_seq = c->snd_nxt;
+			n = probe;
+		} else if (n < want && off > 0 && c->cwnd < c->snd_wnd) {
+			/* Do not cut a segment short just to fill cwnd. */
 			break;
+		}
 		c->last_send = now;
 		if (off + n > c->cwnd)
 			c->limited += (unsigned int)n;

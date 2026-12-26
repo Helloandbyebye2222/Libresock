@@ -271,6 +271,12 @@ void ls_tcp_tick(struct ls_netif *nif, ls_time_t now)
 			ls_tcp_destroy(nif, c, now);
 			continue;
 		}
+		if (c->probe_size != 0 && c->snd_una == c->probe_seq &&
+		    c->snd_wnd != 0) {
+			ls_tcp_probe_lost(nif, c, now);
+			continue;
+		}
+		ls_tcp_probe_cancel(c, now);
 		c->retries++;
 		c->rto = c->rto * 2 < LS_TCP_MAX_RTO ? c->rto * 2
 						     : LS_TCP_MAX_RTO;
@@ -326,10 +332,26 @@ void ls_tcp_frag_needed(struct ls_netif *nif, const unsigned char *quote,
 			continue;
 		if (SEQ_LT(seq, c->snd_una) || !SEQ_LT(seq, c->snd_nxt))
 			return;
+		/*
+		 * About the probe: note what the router says.  It is
+		 * resent once the data before it has arrived.
+		 */
+		if (c->probe_size != 0 && !SEQ_LT(seq, c->probe_seq) &&
+		    SEQ_LT(seq, c->probe_seq + c->probe_size) &&
+		    (mtu == 0 || (mss >= c->mss && mss < c->probe_size))) {
+			if (mtu != 0) {
+				c->probe_bad = mss + 1;
+				c->probe_hint = mss > c->mss ? mss : 0;
+			}
+			if (c->snd_una == c->probe_seq)
+				ls_tcp_probe_lost(nif, c, now);
+			return;
+		}
 		/* Only ever down.  Repeats of the message end here. */
 		if (mss >= c->mss)
 			return;
 		c->mss = mss;
+		ls_tcp_probe_reset(c, now);
 		ls_tcp_pmtu_lower(nif, c->ip, mss, now);
 		if (c->snd_nxt - c->snd_una == (c->fin_sent ? 1u : 0u))
 			return; /* only a FIN is outstanding */

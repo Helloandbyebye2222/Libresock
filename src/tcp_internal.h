@@ -49,6 +49,24 @@ void ls_tcp_send_syn(struct ls_netif *nif, struct ls_tcp_conn *c,
 /* The MSS to start with towards ip, never above the peer's. */
 unsigned int ls_tcp_pmtu_mss(const struct ls_netif *nif,
 			     const unsigned char *ip, unsigned int peer_mss);
+/* Choose a new connection's MSS and when it may first probe. */
+void ls_tcp_pmtu_start(struct ls_netif *nif, struct ls_tcp_conn *c,
+		       ls_time_t now);
+/* The MSS was just lowered: forget any search and wait. */
+void ls_tcp_probe_reset(struct ls_tcp_conn *c, ls_time_t now);
+/* The size to probe with now, or 0 for none. */
+unsigned int ls_tcp_probe_next(const struct ls_tcp_conn *c, ls_time_t now);
+/* The probe in flight arrived. */
+void ls_tcp_probe_ok(struct ls_netif *nif, struct ls_tcp_conn *c,
+		     ls_time_t now);
+/* Give up on the probe in flight without judging its size. */
+void ls_tcp_probe_cancel(struct ls_tcp_conn *c, ls_time_t now);
+/*
+ * The probe in flight was too big: send its data again at the old size.
+ * This is not congestion, so the window and the timeout stay.
+ */
+void ls_tcp_probe_lost(struct ls_netif *nif, struct ls_tcp_conn *c,
+		       ls_time_t now);
 /* Remember that no more than mss fits on the way to ip. */
 void ls_tcp_pmtu_lower(struct ls_netif *nif, const unsigned char *ip,
 		       unsigned int mss, ls_time_t now);

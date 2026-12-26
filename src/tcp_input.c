@@ -117,7 +117,7 @@ static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
 	c->state = LS_TCP_ESTABLISHED;
 	c->rcv_nxt = seq + 1; /* data on a SYN is sent again */
 	c->peer_mss = parse_mss(seg, hlen);
-	c->mss = ls_tcp_pmtu_mss(nif, c->ip, c->peer_mss);
+	ls_tcp_pmtu_start(nif, c, now);
 	c->snd_una = ack;
 	c->snd_wnd = ((unsigned int)seg[14] << 8) | seg[15];
 	c->max_wnd = c->snd_wnd;
@@ -170,7 +170,7 @@ static void unknown(struct ls_netif *nif, const unsigned char *src,
 	c->snd_una = ls_tcp_isn(nif, dport, src, sport, now);
 	c->snd_nxt = c->snd_una + 1;
 	c->peer_mss = parse_mss(seg, hlen);
-	c->mss = ls_tcp_pmtu_mss(nif, src, c->peer_mss);
+	ls_tcp_pmtu_start(nif, c, now);
 	c->rto = LS_TCP_INIT_RTO;
 	ls_tcp_rtt_begin(c, c->snd_nxt, now);
 	c->handler = l->handler;
@@ -301,12 +301,25 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			c->retries = 0;
 			c->dupacks = 0;
 			ls_tcp_rtt_end(c, now);
+			if (c->probe_size != 0 &&
+			    !SEQ_LT(ack, c->probe_seq + c->probe_size))
+				ls_tcp_probe_ok(nif, c, now);
 			if (ls_tcp_cc_ack(c, (unsigned int)freed))
 				ls_tcp_retransmit(nif, c, now);
 		} else if (ack == c->snd_una && dlen == 0 && !fin &&
 			   window == c->snd_wnd && c->snd_una != c->snd_nxt) {
-			if (window != 0 && ls_tcp_cc_dupack(c))
+			if (window == 0) {
+				/* Not a sign of loss. */
+			} else if (c->probe_size != 0 &&
+				   c->snd_una == c->probe_seq) {
+				/* The probe is the segment missing. */
+				if (++c->dupacks == 3)
+					ls_tcp_probe_lost(nif, c, now);
+			} else if (ls_tcp_cc_dupack(c)) {
+				/* Something older was lost. */
+				ls_tcp_probe_cancel(c, now);
 				ls_tcp_retransmit(nif, c, now);
+			}
 		}
 		if (!SEQ_LT(ack, c->snd_una) &&
 		    (SEQ_LT(c->snd_wl1, seq) ||
