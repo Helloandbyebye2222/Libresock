@@ -81,7 +81,7 @@ static unsigned int parse_mss(const unsigned char *seg, size_t hlen)
 		}
 		i += seg[i + 1];
 	}
-	return 536; /* the default when no option is given */
+	return DEFAULT_MSS;
 }
 
 /* The answer to our SYN. */

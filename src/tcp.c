@@ -237,7 +237,7 @@ struct ls_tcp_conn *ls_tcp_connect(struct ls_netif *nif,
 	c->local_port = lport;
 	c->snd_una = ls_tcp_isn(nif, lport, ip, port, now);
 	c->snd_nxt = c->snd_una + 1;
-	c->mss = 536;
+	c->mss = DEFAULT_MSS;
 	c->rto = LS_TCP_INIT_RTO;
 	c->handler = handler;
 	c->ctx = ctx;

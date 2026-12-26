@@ -20,6 +20,9 @@
 #define SEQ_LT(a, b) ((int32_t)((a) - (b)) < 0)
 #define SEQ_GT(a, b) SEQ_LT(b, a)
 
+/* The peer's MSS when its SYN names none (RFC 9293). */
+#define DEFAULT_MSS 536
+
 /* Path MTU handling never takes the MSS below this. */
 #define MIN_PMTU_MSS 536
 
