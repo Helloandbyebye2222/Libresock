@@ -216,11 +216,11 @@ Step 3: Live test
       route MTU is restored
 
 Release 0.06
-  [ ] All tests pass with gcc and clang
-  [ ] Run the tests under AddressSanitizer
-  [ ] make format-check passes
-  [ ] Update README
-  [ ] Tag version 0.06
+  [x] All tests pass with gcc and clang
+  [x] Run the tests under AddressSanitizer
+  [x] make format-check passes
+  [x] Update README
+  [x] Tag version 0.06
 
 Not in 0.06
   Black hole detection, UDP path MTU
