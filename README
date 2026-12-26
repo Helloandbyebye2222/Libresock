@@ -1,4 +1,4 @@
-libresock 0.08
+libresock 0.09
 ==============
 
 A free TCP/IP stack that runs in Linux userspace over a TAP device.
@@ -6,7 +6,7 @@ Written in GNU C89.  Author: Alexander.
 
 Status
 ------
-Version 0.08.  libresockd answers on 10.0.0.2, or with -D on the address
+Version 0.09.  libresockd answers on 10.0.0.2, or with -D on the address
 it gets by DHCP:
 
   ARP, ping
@@ -29,18 +29,25 @@ closed.
 A packet for a next hop whose MAC address is not yet known is held and
 sent when the ARP reply arrives.
 
+Fragmented IPv4 datagrams are reassembled, and ICMP and UDP packets too
+large for one frame are sent as fragments.  UDP carries up to 65507
+bytes.  Two ends that connect to each other at once (TCP simultaneous
+open) get one connection.
+
 Limitations
 -----------
-  - No IP fragmentation or IPv6.  Routing is one netmask and one
+  - No IPv6.  Routing is one netmask and one
     default gateway.
-  - At most 8 packets wait for ARP, 3 for any one next hop, each for up
+  - At most 48 packets wait for ARP, 45 for any one next hop, each for up
     to 3 seconds.  Any more are dropped.
+  - 4 datagrams can be reassembled at once, each for up to 30 seconds; a
+    fifth replaces the oldest, and overlapping fragments drop the whole
+    datagram.  Broadcasts are neither reassembled nor fragmented.
   - DNS is A records over UDP only, from one server.  A truncated reply
     is an error, pending lookups cannot be cancelled, and failed lookups
     are not cached.
   - DHCP takes the first offer, uses one router and one DNS server, and
     never sends RELEASE.
-  - TCP does not support simultaneous open.
   - Path MTU discovery (RFC 1191) is for TCP only and relies on ICMP:
     if a firewall drops those messages, two timeouts in a row make TCP
     try 536-byte segments, then check the old size once and, if that
@@ -76,7 +83,7 @@ You need a C compiler, make and the Linux kernel headers.
   make clean    remove build output
 
 Each TCP connection has a 64 KiB send and receive buffer, and there are
-16 connections, so struct ls_netif takes about 2.1 MB: make it static or
+16 connections, so struct ls_netif takes about 2.4 MB: make it static or
 allocate it, rather than putting it on the stack.  To change the sizes
 (buffers from 1460 bytes to 1 MiB), run make clean and then, for example:
 
