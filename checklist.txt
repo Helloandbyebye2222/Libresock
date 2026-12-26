@@ -81,3 +81,32 @@ Release 0.02
   [x] Run the tests under AddressSanitizer
   [x] Update README
   [x] Tag version 0.02
+
+
+libresock 0.03 checklist
+========================
+
+Step 1: Secure sequence numbers
+  [ ] Keyed hash of addresses and ports plus a clock (RFC 6528)
+  [ ] Seed the key from /dev/urandom
+  [ ] Tests, and update the README warning
+  [ ] Done when: initial sequence numbers cannot be predicted from
+      earlier connections
+
+Step 2: Default gateway
+  [ ] Netmask and gateway in struct ls_netif
+  [ ] Send off-subnet packets to the gateway's MAC address
+  [ ] libresockd options and README setup for forwarding and NAT
+  [ ] Done when: "libresockd -c" connects to a host beyond tap0
+
+Step 3: Congestion control
+  [ ] Slow start and congestion avoidance (RFC 5681)
+  [ ] Fast retransmit and fast recovery
+  [ ] Tests for window growth, loss and timeout
+  [ ] Done when: the tests pass and echo survives simulated loss
+
+Release 0.03
+  [ ] All tests pass with gcc and clang
+  [ ] Run the tests under AddressSanitizer
+  [ ] Update README
+  [ ] Tag version 0.03
