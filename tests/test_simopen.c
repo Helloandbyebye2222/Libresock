@@ -129,6 +129,7 @@ static void check_open(void)
 		CHECK(conn[i]->state == LS_TCP_ESTABLISHED);
 		CHECK(connects[i] == 1 && closed[i] == 0);
 		CHECK(conn[i]->sack_ok && conn[i]->wscale_ok);
+		CHECK(conn[i]->ts_ok);
 	}
 	CHECK(accepts == 0);
 }

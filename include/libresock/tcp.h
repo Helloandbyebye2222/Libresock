@@ -153,6 +153,10 @@ struct ls_tcp_conn {
 	unsigned int max_wnd;	   /* the largest it has offered */
 	int fin_pending, fin_sent, dupacks;
 	int active; /* opened by ls_tcp_connect, not a listener */
+	/* Timestamps (RFC 7323): used only if ts_ok. */
+	int ts_ok;
+	uint32_t ts_offset; /* added to our clock */
+	uint32_t ts_recent; /* the peer's value that we echo */
 	/* Window scaling: the peer's shift applies only if wscale_ok. */
 	int wscale_ok;
 	unsigned int snd_shift;

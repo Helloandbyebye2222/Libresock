@@ -30,6 +30,7 @@
 #define LS_TCP_REC_TIMEOUT 1
 #define LS_TCP_REC_FAST	   2
 #define LS_TCP_REC_SACK	   3
+#define TS_LEN		   12 /* the timestamp option, padded */
 #define MAX_SEG		   (LS_ETH_MTU - LS_IP_HDR_LEN)
 
 /*
@@ -118,6 +119,14 @@ void ls_tcp_sack_start(struct ls_netif *nif, struct ls_tcp_conn *c,
 void ls_tcp_cc_idle(struct ls_tcp_conn *c, ls_time_t now);
 void ls_tcp_rtt_begin(struct ls_tcp_conn *c, uint32_t end, ls_time_t now);
 void ls_tcp_rtt_end(struct ls_tcp_conn *c, ls_time_t now);
+/* Likewise, but measured from the timestamp the peer echoed. */
+void ls_tcp_rtt_echo(struct ls_tcp_conn *c, uint32_t tsecr, ls_time_t now);
+/* Where our timestamp clock starts for this connection. */
+uint32_t ls_tcp_ts_offset(const struct ls_netif *nif, unsigned int lport,
+			  const unsigned char *ip, unsigned int rport);
+/* Option bytes in every segment, and the data that fits beside them. */
+unsigned int ls_tcp_overhead(const struct ls_tcp_conn *c);
+unsigned int ls_tcp_payload(const struct ls_tcp_conn *c);
 void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now);
 void ls_tcp_retransmit(struct ls_netif *nif, struct ls_tcp_conn *c,
 		       ls_time_t now);

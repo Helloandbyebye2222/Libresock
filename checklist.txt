@@ -398,17 +398,17 @@ Step 1: DNS over TCP (RFC 1035 4.2.2, RFC 7766)
   [x] Done when: a name too large for UDP resolves
 
 Step 2: TCP timestamps (RFC 7323)
-  [ ] Negotiate on the SYN, including simultaneous open
-  [ ] Send the option on every later segment, with a clock offset that
+  [x] Negotiate on the SYN, including simultaneous open
+  [x] Send the option on every later segment, with a clock offset that
       differs per connection
-  [ ] Take RTT samples from the echoed timestamp
-  [ ] Count the 12 option bytes in segment sizes, congestion control and
+  [x] Take RTT samples from the echoed timestamp
+  [x] Count the 12 option bytes in segment sizes, congestion control and
       path MTU probing
-  [ ] At most 3 SACK blocks when timestamps are on
-  [ ] Unit tests, including a peer without timestamps
+  [x] At most 3 SACK blocks when timestamps are on
+  [x] Unit tests, including a peer without timestamps
+  [x] Keep TS.Recent, updated only as RFC 7323 4.3 allows
 
 Step 3: PAWS
-  [ ] Keep TS.Recent, updated only as RFC 7323 4.3 allows
   [ ] Drop segments with an older timestamp and answer with an ACK;
       resets are exempt
   [ ] Stop trusting TS.Recent after 24 days of silence

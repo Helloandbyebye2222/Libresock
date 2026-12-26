@@ -66,7 +66,7 @@ int ls_tcp_sack_lost(const struct ls_tcp_conn *c, uint32_t seq)
 			ranges++;
 			bytes += c->sacked[i].end - c->sacked[i].start;
 		}
-	return ranges >= 3 || bytes > 2 * (size_t)c->mss;
+	return ranges >= 3 || bytes > 2 * (size_t)ls_tcp_payload(c);
 }
 
 int ls_tcp_sack_hole(const struct ls_tcp_conn *c, uint32_t seq,

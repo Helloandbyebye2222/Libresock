@@ -13,14 +13,17 @@
 /* The initial window: 2 to 4 segments, depending on their size. */
 static unsigned int initial_window(const struct ls_tcp_conn *c)
 {
-	return (c->mss > 2190 ? 2 : c->mss > 1095 ? 3 : 4) * c->mss;
+	return (ls_tcp_payload(c) > 2190   ? 2
+		: ls_tcp_payload(c) > 1095 ? 3
+					   : 4) *
+	       ls_tcp_payload(c);
 }
 
 /* The connection is established: the MSS is now known. */
 void ls_tcp_cc_init(struct ls_tcp_conn *c)
 {
 	/* One segment only, if our SYN had to be sent again. */
-	c->cwnd = c->syn_tx > 1 ? c->mss : initial_window(c);
+	c->cwnd = c->syn_tx > 1 ? ls_tcp_payload(c) : initial_window(c);
 	c->ssthresh = CWND_MAX;
 	c->recovery = LS_TCP_REC_NONE;
 	c->recover = c->snd_una;
@@ -35,7 +38,8 @@ static unsigned int half_flight(const struct ls_tcp_conn *c)
 
 	flight = flight > c->limited ? flight - c->limited : 0;
 
-	return flight / 2 > 2 * c->mss ? flight / 2 : 2 * c->mss;
+	return flight / 2 > 2 * ls_tcp_payload(c) ? flight / 2
+						  : 2 * ls_tcp_payload(c);
 }
 
 /* The retransmission timer expired with data or a FIN outstanding. */
@@ -44,7 +48,7 @@ void ls_tcp_cc_timeout(struct ls_tcp_conn *c)
 	/* Only the first timeout of a segment says something new. */
 	if (c->retries == 1)
 		c->ssthresh = half_flight(c);
-	c->cwnd = c->mss;
+	c->cwnd = ls_tcp_payload(c);
 	c->recovery = LS_TCP_REC_TIMEOUT;
 	c->recover = c->snd_nxt;
 	c->dupacks = 0;
@@ -81,8 +85,9 @@ int ls_tcp_cc_ack(struct ls_tcp_conn *c, unsigned int acked)
 		if (c->recovery == LS_TCP_REC_FAST) {
 			/* Deflate by what left the network. */
 			c->cwnd = c->cwnd > acked ? c->cwnd - acked : 0;
-			if (acked >= c->mss || c->cwnd < c->mss)
-				c->cwnd += c->mss;
+			if (acked >= ls_tcp_payload(c) ||
+			    c->cwnd < ls_tcp_payload(c))
+				c->cwnd += ls_tcp_payload(c);
 			return again;
 		}
 	} else if (c->recovery == LS_TCP_REC_FAST ||
@@ -95,9 +100,9 @@ int ls_tcp_cc_ack(struct ls_tcp_conn *c, unsigned int acked)
 	}
 
 	if (c->cwnd < c->ssthresh) { /* slow start */
-		add = acked < c->mss ? acked : c->mss;
+		add = acked < ls_tcp_payload(c) ? acked : ls_tcp_payload(c);
 	} else { /* congestion avoidance */
-		add = c->mss * c->mss / c->cwnd;
+		add = ls_tcp_payload(c) * ls_tcp_payload(c) / c->cwnd;
 		if (add == 0)
 			add = 1;
 	}
@@ -113,7 +118,7 @@ int ls_tcp_cc_dupack(struct ls_tcp_conn *c)
 	c->dupacks++;
 	if (c->recovery == LS_TCP_REC_FAST) {
 		if (c->cwnd < CWND_MAX)
-			c->cwnd += c->mss;
+			c->cwnd += ls_tcp_payload(c);
 		return 0;
 	}
 	/*
@@ -124,7 +129,7 @@ int ls_tcp_cc_dupack(struct ls_tcp_conn *c)
 	    SEQ_LT(c->snd_una, c->recover))
 		return 0;
 	c->ssthresh = half_flight(c);
-	c->cwnd = c->ssthresh + 3 * c->mss;
+	c->cwnd = c->ssthresh + 3 * ls_tcp_payload(c);
 	c->recovery = LS_TCP_REC_FAST;
 	c->recover = c->snd_nxt;
 	return 1;

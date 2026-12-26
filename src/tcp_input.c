@@ -110,6 +110,36 @@ static void syn_options(struct ls_tcp_conn *c, const unsigned char *seg,
 	c->wscale_ok = o != NULL && o[1] == 3;
 	/* RFC 7323: a larger shift than 14 is taken as 14. */
 	c->snd_shift = c->wscale_ok ? (o[2] < 14 ? o[2] : 14) : 0;
+	/* Not with a tiny MSS, which the option would use up. */
+	o = find_option(seg, hlen, 8);
+	c->ts_ok = o != NULL && o[1] == 10 && c->peer_mss > 2 * TS_LEN;
+	c->ts_recent = c->ts_ok ? get32(o + 2) : 0;
+}
+
+/* The timestamp option of a later segment, or NULL. */
+static const unsigned char *timestamp(const struct ls_tcp_conn *c,
+				      const unsigned char *seg, size_t hlen)
+{
+	const unsigned char *o;
+
+	if (!c->ts_ok)
+		return NULL;
+	o = find_option(seg, hlen, 8);
+	return o != NULL && o[1] == 10 ? o : NULL;
+}
+
+/*
+ * RFC 7323 section 4.3: keep the value to echo from a segment that is no
+ * older and does not start beyond what we have acknowledged.
+ */
+static void note_timestamp(struct ls_tcp_conn *c, const unsigned char *seg,
+			   size_t hlen)
+{
+	const unsigned char *o = timestamp(c, seg, hlen);
+
+	if (o != NULL && !SEQ_GT(get32(seg + 4), c->rcv_nxt) &&
+	    !SEQ_LT(get32(o + 2), c->ts_recent))
+		c->ts_recent = get32(o + 2);
 }
 
 /* Record the SACK blocks.  Returns 1 if any told us something new. */
@@ -236,6 +266,7 @@ static void unknown(struct ls_netif *nif, const unsigned char *src,
 	c->rcv_nxt = seq + 1;
 	c->snd_una = ls_tcp_isn(nif, dport, src, sport, now);
 	c->snd_nxt = c->snd_una + 1;
+	c->ts_offset = ls_tcp_ts_offset(nif, dport, src, sport);
 	syn_options(c, seg, hlen);
 	ls_tcp_pmtu_start(nif, c, now);
 	c->rto = LS_TCP_INIT_RTO;
@@ -249,6 +280,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 		  const unsigned char *seg, size_t len, ls_time_t now)
 {
 	struct ls_tcp_conn *c = NULL;
+	const unsigned char *ts;
 	unsigned int sport, dport, flags;
 	uint32_t seq, ack, end, edge;
 	size_t hlen, dlen;
@@ -308,8 +340,10 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 		if (get32(seg + 8) != c->snd_nxt)
 			ls_tcp_send_rst(nif, src, dport, sport, get32(seg + 8),
 					0, RST, now);
-		else
+		else {
+			note_timestamp(c, seg, hlen);
 			connected(nif, c, seg, now);
+		}
 		return;
 	}
 
@@ -347,6 +381,8 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 	}
 	if (!(flags & ACK))
 		return;
+	/* Before any answer, which should echo it. */
+	note_timestamp(c, seg, hlen);
 
 	/* Not a SYN, so scaled. */
 	window = (size_t)get16(seg + 14) << c->snd_shift;
@@ -380,9 +416,14 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			c->timer = now;
 			c->retries = 0;
 			c->dupacks = 0;
-			ls_tcp_rtt_end(c, now);
+			ts = timestamp(c, seg, hlen);
+			if (ts != NULL)
+				ls_tcp_rtt_echo(c, get32(ts + 6), now);
+			else
+				ls_tcp_rtt_end(c, now);
 			if (c->probe_size != 0 &&
-			    !SEQ_LT(ack, c->probe_seq + c->probe_size))
+			    !SEQ_LT(ack, c->probe_seq + c->probe_size -
+						 ls_tcp_overhead(c)))
 				ls_tcp_probe_ok(nif, c, now);
 			ls_tcp_bh_ack(nif, c, now);
 			if (ls_tcp_cc_ack(c, (unsigned int)freed))

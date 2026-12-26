@@ -10,6 +10,18 @@
 #include "libresock/checksum.h"
 #include "tcp_internal.h"
 
+#define MAX_ECHO_AGE 120000 /* ms */
+
+unsigned int ls_tcp_overhead(const struct ls_tcp_conn *c)
+{
+	return c->ts_ok ? TS_LEN : 0;
+}
+
+unsigned int ls_tcp_payload(const struct ls_tcp_conn *c)
+{
+	return c->mss - ls_tcp_overhead(c);
+}
+
 /* Send one segment, with olen bytes of options (a multiple of 4). */
 static int emit_data(struct ls_netif *nif, const unsigned char *dst,
 		     unsigned int sport, unsigned int dport, uint32_t seq,
@@ -73,6 +85,19 @@ static size_t syn_options(unsigned char *p, int sack, int wscale)
 	return n;
 }
 
+/* Our clock, and the peer's latest value (0 on a first SYN). */
+static size_t ts_option(unsigned char *p, const struct ls_tcp_conn *c,
+			ls_time_t now)
+{
+	p[0] = 1; /* padding */
+	p[1] = 1;
+	p[2] = 8;
+	p[3] = 10;
+	put32(p + 4, (uint32_t)now + c->ts_offset);
+	put32(p + 8, c->ts_recent);
+	return TS_LEN;
+}
+
 /* The window field: scaled and rounded down, except on a SYN. */
 static size_t window_field(const struct ls_tcp_conn *c, unsigned int flags)
 {
@@ -86,7 +111,11 @@ static size_t window_field(const struct ls_tcp_conn *c, unsigned int flags)
 /* Report what is held beyond a gap, the latest first (RFC 2018). */
 static size_t sack_option(unsigned char *p, const struct ls_tcp_conn *c)
 {
-	int i, n = c->ooo_count < 4 ? c->ooo_count : 4;
+	/* A timestamp leaves room for one block less. */
+	int i, n = c->ts_ok ? 3 : 4;
+
+	if (c->ooo_count < n)
+		n = c->ooo_count;
 
 	if (!c->sack_ok || n == 0)
 		return 0;
@@ -105,14 +134,16 @@ static void segment(struct ls_netif *nif, const struct ls_tcp_conn *c,
 		    uint32_t seq, unsigned int flags, const unsigned char *data,
 		    size_t dlen, ls_time_t now)
 {
-	unsigned char opts[36];
+	unsigned char opts[40];
 	size_t olen = 0;
 
-	/* Blocks only on empty segments, so data need not shrink. */
 	if (flags & SYN)
 		olen = syn_options(opts, c->sack_ok, c->wscale_ok);
-	else if (dlen == 0)
-		olen = sack_option(opts, c);
+	if (c->ts_ok)
+		olen += ts_option(opts + olen, c, now);
+	/* Blocks only on empty segments, so data need not shrink. */
+	if (!(flags & SYN) && dlen == 0)
+		olen += sack_option(opts + olen, c);
 	emit_data(nif, c->ip, c->local_port, c->port, seq, c->rcv_nxt, flags,
 		  window_field(c, flags), opts, olen, data, dlen, now);
 }
@@ -143,8 +174,10 @@ void ls_tcp_send_synack(struct ls_netif *nif, struct ls_tcp_conn *c,
 
 void ls_tcp_send_syn(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
-	unsigned char opts[12];
+	unsigned char opts[12 + TS_LEN];
 	size_t olen = syn_options(opts, 1, 1);
+
+	olen += ts_option(opts + olen, c, now);
 
 	c->timer = now;
 	/*
@@ -175,16 +208,14 @@ void ls_tcp_rtt_begin(struct ls_tcp_conn *c, uint32_t end, ls_time_t now)
 	c->rtt_start = now;
 }
 
-/* snd_una advanced: finish a measurement and update the timeout. */
-void ls_tcp_rtt_end(struct ls_tcp_conn *c, ls_time_t now)
+/* Take a round trip of r ms into the estimate and the timeout. */
+static void rtt_sample(struct ls_tcp_conn *c, unsigned int r)
 {
-	unsigned int r, delta, rto;
+	unsigned int delta, rto;
 
-	if (!c->rtt_timing || SEQ_LT(c->snd_una, c->rtt_seq))
-		return;
-	c->rtt_timing = 0;
 	/* At least 1 ms, so that srtt == 0 can mean "no sample". */
-	r = now > c->rtt_start ? (unsigned int)(now - c->rtt_start) : 1;
+	if (r == 0)
+		r = 1;
 	if (c->srtt == 0) {
 		c->srtt = r;
 		c->rttvar = r / 2;
@@ -199,6 +230,32 @@ void ls_tcp_rtt_end(struct ls_tcp_conn *c, ls_time_t now)
 	if (rto > LS_TCP_MAX_RTO)
 		rto = LS_TCP_MAX_RTO;
 	c->rto = rto;
+}
+
+/*
+ * A timestamp says which transmission was answered, so this works after
+ * a retransmission too.  Still one sample per round trip.
+ */
+void ls_tcp_rtt_echo(struct ls_tcp_conn *c, uint32_t tsecr, ls_time_t now)
+{
+	uint32_t r = (uint32_t)now + c->ts_offset - tsecr;
+
+	/* An echo from the future or the distant past is not ours. */
+	if (SEQ_LT(c->snd_una, c->rtt_seq) || r > MAX_ECHO_AGE)
+		return;
+	c->rtt_timing = 0;
+	c->rtt_seq = c->snd_nxt;
+	rtt_sample(c, r);
+}
+
+/* snd_una advanced: finish a measurement and update the timeout. */
+void ls_tcp_rtt_end(struct ls_tcp_conn *c, ls_time_t now)
+{
+	if (!c->rtt_timing || SEQ_LT(c->snd_una, c->rtt_seq))
+		return;
+	c->rtt_timing = 0;
+	rtt_sample(c,
+		   now > c->rtt_start ? (unsigned int)(now - c->rtt_start) : 1);
 }
 
 /* Send n unacknowledged bytes again, starting at seq. */
@@ -219,7 +276,7 @@ static void sack_output(struct ls_netif *nif, struct ls_tcp_conn *c,
 	size_t n, off;
 	int hole, lost;
 
-	while (ls_tcp_sack_pipe(c) + c->mss <= c->cwnd) {
+	while (ls_tcp_sack_pipe(c) + ls_tcp_payload(c) <= c->cwnd) {
 		from = SEQ_GT(c->high_rxt, c->snd_una) ? c->high_rxt
 						       : c->snd_una;
 		hole = ls_tcp_sack_hole(c, from, &h);
@@ -230,15 +287,15 @@ static void sack_output(struct ls_netif *nif, struct ls_tcp_conn *c,
 			n = c->snd_len - off;
 			if (n > c->snd_wnd - off)
 				n = c->snd_wnd - off;
-			if (n > c->mss)
-				n = c->mss;
+			if (n > ls_tcp_payload(c))
+				n = ls_tcp_payload(c);
 			c->last_send = now;
 			buffered(nif, c, c->snd_nxt, off, n, now);
 			c->snd_nxt += (uint32_t)n;
 		} else if (hole) {
 			n = h.end - h.start;
-			if (n > c->mss)
-				n = c->mss;
+			if (n > ls_tcp_payload(c))
+				n = ls_tcp_payload(c);
 			resend(nif, c, h.start, n, now);
 			c->high_rxt = h.start + (uint32_t)n;
 		} else {
@@ -252,8 +309,8 @@ void ls_tcp_sack_start(struct ls_netif *nif, struct ls_tcp_conn *c,
 {
 	size_t n = in_flight(c);
 
-	if (n > c->mss)
-		n = c->mss;
+	if (n > ls_tcp_payload(c))
+		n = ls_tcp_payload(c);
 	if (c->sacked_count > 0 && n > c->sacked[0].start - c->snd_una)
 		n = c->sacked[0].start - c->snd_una;
 	ls_tcp_cc_sack_enter(c);
@@ -289,19 +346,20 @@ void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 		/* Limited transmit: one new segment per early duplicate. */
 		if (c->recovery == LS_TCP_REC_NONE && c->dupacks > 0 &&
 		    c->dupacks < 3 && c->cwnd < c->snd_wnd) {
-			wnd = c->cwnd + (size_t)c->dupacks * c->mss;
+			wnd = c->cwnd + (size_t)c->dupacks * ls_tcp_payload(c);
 			if (wnd > c->snd_wnd)
 				wnd = c->snd_wnd;
 		}
 		if (off >= c->snd_len || off >= wnd)
 			break;
 		want = c->snd_len - off;
-		if (want > c->mss)
-			want = c->mss;
+		if (want > ls_tcp_payload(c))
+			want = ls_tcp_payload(c);
 		n = wnd - off < want ? wnd - off : want;
 		probe = ls_tcp_probe_next(c, now);
 		/* A probe goes with 3 segments behind it, to show a loss. */
-		need = probe + 3 * (size_t)c->mss;
+		need = probe - ls_tcp_overhead(c) +
+		       3 * (size_t)ls_tcp_payload(c);
 		if (probe != 0 && c->dupacks == 0 && c->snd_len >= need &&
 		    wnd >= need) {
 			/*
@@ -312,7 +370,7 @@ void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 				break;
 			c->probe_size = probe;
 			c->probe_seq = c->snd_nxt;
-			n = probe;
+			n = probe - ls_tcp_overhead(c);
 		} else if (n < want && off > 0 && c->cwnd < c->snd_wnd) {
 			/* Do not cut a segment short just to fill cwnd. */
 			break;
@@ -354,7 +412,7 @@ void ls_tcp_retransmit(struct ls_netif *nif, struct ls_tcp_conn *c,
 	}
 	flight = in_flight(c);
 	if (flight > 0) {
-		n = flight < c->mss ? flight : c->mss;
+		n = flight < ls_tcp_payload(c) ? flight : ls_tcp_payload(c);
 		/* Stop where the peer's reported data begins. */
 		if (c->sacked_count > 0 && n > c->sacked[0].start - c->snd_una)
 			n = c->sacked[0].start - c->snd_una;

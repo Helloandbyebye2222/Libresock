@@ -16,6 +16,7 @@ tests/test_sack
 tests/test_reasm
 tests/test_simopen
 tests/test_dnstcp
+tests/test_ts
 fuzz/fuzz_reasm
 fuzz/fuzz_dhcp
 fuzz/fuzz_ether

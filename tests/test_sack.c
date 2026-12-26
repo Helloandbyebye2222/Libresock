@@ -124,7 +124,7 @@ static void test_holes(void)
 	c = conn[0];
 	CHECK(c->sack_ok && conn[1] != NULL && conn[1]->sack_ok);
 	c->cwnd = 7000;
-	c->mss = 1000;
+	c->mss = 1000 + TS_LEN; /* 1000 bytes of data */
 	CHECK(ls_tcp_send(&nif[0], c, data, 7000, 2) == 7000);
 	CHECK(count[1] == 7);
 	first = queued_seq(0);
@@ -197,10 +197,10 @@ static void open_scaled(int shift)
 	conn[1] = NULL;
 	conn[0] = ls_tcp_connect(&nif[0], nif[1].ip, 7, handler, NULL, 1);
 
-	/* MSS, then 1 1 4 2, then 1 3 3 shift. */
+	/* MSS, 1 1 4 2, 1 3 3 shift, then the timestamp. */
 	f = &wire[1][head[1]];
 	seg = f->data + 34;
-	CHECK(seg[12] == 0x80 && seg[29] == 3 && seg[31] == LS_TCP_WSCALE);
+	CHECK(seg[12] == 0xb0 && seg[29] == 3 && seg[31] == LS_TCP_WSCALE);
 	if (shift < 0)
 		memset(seg + 29, 1, 3);
 	else
@@ -208,7 +208,7 @@ static void open_scaled(int shift)
 	seg[16] = seg[17] = 0;
 	{
 		unsigned int sum = ls_checksum_pseudo(nif[0].ip, nif[1].ip,
-						      LS_IP_P_TCP, seg, 32);
+						      LS_IP_P_TCP, seg, 44);
 
 		seg[16] = (unsigned char)(sum >> 8);
 		seg[17] = (unsigned char)sum;

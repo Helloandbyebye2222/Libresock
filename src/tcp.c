@@ -56,6 +56,7 @@ void ls_tcp_set_secret(struct ls_netif *nif, const unsigned char *secret)
 /* What a hash is for, so that one use reveals nothing about another. */
 #define HASH_ISN  0
 #define HASH_PORT 1
+#define HASH_TS	  2
 
 static uint64_t secret_hash(const struct ls_netif *nif, unsigned int use,
 			    unsigned int lport, const unsigned char *ip,
@@ -234,6 +235,12 @@ static unsigned int ephemeral_port(struct ls_netif *nif)
 	return nif->tcp_port;
 }
 
+uint32_t ls_tcp_ts_offset(const struct ls_netif *nif, unsigned int lport,
+			  const unsigned char *ip, unsigned int rport)
+{
+	return (uint32_t)secret_hash(nif, HASH_TS, lport, ip, rport);
+}
+
 struct ls_tcp_conn *ls_tcp_connect(struct ls_netif *nif,
 				   const unsigned char *ip, unsigned int port,
 				   ls_tcp_handler handler, void *ctx,
@@ -261,6 +268,7 @@ struct ls_tcp_conn *ls_tcp_connect(struct ls_netif *nif,
 	c->snd_una = ls_tcp_isn(nif, lport, ip, port, now);
 	c->snd_nxt = c->snd_una + 1;
 	c->mss = DEFAULT_MSS;
+	c->ts_offset = ls_tcp_ts_offset(nif, lport, ip, port);
 	c->rto = LS_TCP_INIT_RTO;
 	c->handler = handler;
 	c->ctx = ctx;
@@ -371,7 +379,8 @@ void ls_tcp_frag_needed(struct ls_netif *nif, const unsigned char *quote,
 		 * resent once the data before it has arrived.
 		 */
 		if (c->probe_size != 0 && !SEQ_LT(seq, c->probe_seq) &&
-		    SEQ_LT(seq, c->probe_seq + c->probe_size) &&
+		    SEQ_LT(seq,
+			   c->probe_seq + c->probe_size - ls_tcp_overhead(c)) &&
 		    (mtu == 0 || (mss >= c->mss && mss < c->probe_size))) {
 			if (mtu != 0) {
 				c->probe_bad = mss + 1;

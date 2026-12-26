@@ -150,7 +150,7 @@ void ls_tcp_probe_lost(struct ls_netif *nif, struct ls_tcp_conn *c,
 	}
 	/* Partial ACKs bring out the rest of the probe's data. */
 	c->recovery = LS_TCP_REC_TIMEOUT;
-	c->recover = c->probe_seq + c->probe_size;
+	c->recover = c->probe_seq + c->probe_size - ls_tcp_overhead(c);
 	c->dupacks = 0;
 	c->limited = 0;
 	c->probe_size = 0;
@@ -172,7 +172,8 @@ void ls_tcp_bh_timeout(struct ls_tcp_conn *c)
 		return;
 	}
 	if (c->retries != LS_TCP_BH_TRY || c->snd_wnd == 0 ||
-	    c->mss <= MIN_PMTU_MSS || flight <= MIN_PMTU_MSS)
+	    c->mss <= MIN_PMTU_MSS ||
+	    flight <= MIN_PMTU_MSS - ls_tcp_overhead(c))
 		return;
 	c->bh_mss = c->mss;
 	c->mss = MIN_PMTU_MSS;
