@@ -172,8 +172,8 @@ Step 2: Resend
 
 Step 3: Test
   [x] Unit tests: a valid message, mismatches, the floor, the resend
-  [ ] libresockd -s BYTES, to send enough data to the -c peer
-  [ ] Done when: a large transfer over a small-MTU route completes
+  [x] libresockd -s BYTES, to send enough data to the -c peer
+  [x] Done when: a large transfer over a small-MTU route completes
 
 Release 0.05
   [ ] All tests pass with gcc and clang

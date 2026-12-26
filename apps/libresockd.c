@@ -122,6 +122,34 @@ static int random_bytes(unsigned char *buf, size_t len)
 
 #define GREETING "hello from libresock\n"
 
+static unsigned long bulk_left;	/* -s: bytes still to queue */
+static int bulk;		/* -s was given */
+static unsigned int shown_mss;
+
+/* Queue as much of the -s data as fits, and close after the last of it. */
+static void send_bulk(struct ls_netif *nif, struct ls_tcp_conn *c,
+		      ls_time_t now)
+{
+	unsigned char data[1024];
+	size_t n, i;
+
+	if (!bulk || c->state != LS_TCP_ESTABLISHED)
+		return;
+	while (bulk_left > 0) {
+		n = ls_tcp_send_space(c);
+		if (n > sizeof(data))
+			n = sizeof(data);
+		if (n > bulk_left)
+			n = (size_t)bulk_left;
+		if (n == 0)
+			return;
+		for (i = 0; i < n; i++)
+			data[i] = i % 64 == 63 ? '\n' : 'x';
+		bulk_left -= (unsigned long)ls_tcp_send(nif, c, data, n, now);
+	}
+	ls_tcp_close(nif, c, now);
+}
+
 /* The -c demo: send a line, print the replies until the peer closes. */
 static void tcp_client(struct ls_netif *nif, struct ls_tcp_conn *c,
 		       enum ls_tcp_event event, ls_time_t now, void *ctx)
@@ -130,10 +158,16 @@ static void tcp_client(struct ls_netif *nif, struct ls_tcp_conn *c,
 	size_t n;
 
 	(void)ctx;
+	if (bulk && c->mss != shown_mss) {
+		shown_mss = c->mss;
+		printf("tcp: MSS %u\n", shown_mss);
+		fflush(stdout);
+	}
 	if (event == LS_TCP_CONNECTED) {
 		tcp_log(c, "connected");
 		ls_tcp_send(nif, c, (const unsigned char *)GREETING,
 			    sizeof(GREETING) - 1, now);
+		send_bulk(nif, c, now);
 		return;
 	}
 	if (event == LS_TCP_CLOSED) {
@@ -142,6 +176,8 @@ static void tcp_client(struct ls_netif *nif, struct ls_tcp_conn *c,
 			c->error == LS_TCP_RESET ? "reset" : "closed");
 		return;
 	}
+	if (event == LS_TCP_SENT)
+		send_bulk(nif, c, now);
 	while ((n = ls_tcp_recv(nif, c, data, sizeof(data), now)) > 0)
 		fwrite(data, 1, n, stdout);
 	fflush(stdout);
@@ -295,6 +331,15 @@ int main(int argc, char **argv)
 				fprintf(stderr, "libresockd: loss must be 0 to 90\n");
 				return 2;
 			}
+		} else if (strcmp(opt, "-s") == 0) {
+			char last;
+
+			if (val[0] == '-' ||
+			    sscanf(val, "%9lu%c", &bulk_left, &last) != 1) {
+				fprintf(stderr, "libresockd: bad size %s\n", val);
+				return 2;
+			}
+			bulk = 1;
 		} else if (strcmp(opt, "-c") == 0) {
 			target = val;
 			by_name = parse_target(val, peer, &peer_port) != 0;
@@ -435,6 +480,7 @@ int main(int argc, char **argv)
 usage:
 	fprintf(stderr, "usage: %s [-v] [-l percent] [-m netmask] [-g gateway]"
 		" [-d server]"
-		" [-c host:port] [interface]\n", argv[0]);
+		" [-c host:port]"
+		" [-s bytes] [interface]\n", argv[0]);
 	return 2;
 }
