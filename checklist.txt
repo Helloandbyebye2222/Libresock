@@ -1,0 +1,57 @@
+libresock 0.01 checklist
+========================
+[x] = done, [ ] = remaining
+
+Step 1: TAP access and frame dump
+  [x] Makefile, README, COPYING
+  [x] Open a TAP device (src/tap.c)
+  [x] Frame dumper and its test
+  [x] libresockd prints received frames
+
+Step 2: Ethernet and ARP
+  [x] Parse and build Ethernet headers (src/ether.c)
+  [x] Give the stack a MAC address and IP 10.0.0.2
+  [x] Answer ARP requests (src/arp.c)
+  [x] ARP cache with expiry
+  [x] Tests for short and malformed frames
+  [x] Done when: "ip neigh" shows our MAC address
+
+Step 3: IPv4 and ICMP echo
+  [x] Internet checksum (src/checksum.c)
+  [x] IPv4 input: check version, lengths, checksum, address
+  [x] IPv4 output
+  [x] Drop fragments
+  [x] ICMP echo reply (src/icmp.c)
+  [x] Done when: "ping 10.0.0.2" gets replies
+
+Step 4: UDP
+  [x] UDP input and output with checksum (src/udp.c)
+  [x] Port table and a small socket-like API
+  [x] UDP echo demo
+  [x] ICMP port unreachable for unused ports (rate limited)
+  [x] Done when: "nc -u 10.0.0.2 7" gets an echo
+
+Step 5: TCP handshake and close
+  [x] TCP header parsing and checksum (src/tcp.c)
+  [x] Connection table and state machine
+  [x] MSS option
+  [x] Passive open (listen, accept)
+  [x] Close (FIN, TIME-WAIT) and reset handling
+  [x] Done when: "nc" connects and disconnects cleanly
+
+Step 6: TCP data and retransmission
+  [x] Sequence numbers and receive window
+  [x] Send and receive buffers
+  [x] Retransmission timer
+  [x] TCP echo demo
+  [x] Done when: echo survives simulated packet loss
+
+Release 0.01
+  [x] All tests pass with gcc and clang
+  [x] Run the tests under AddressSanitizer
+  [x] Update README
+  [x] Tag version 0.01
+
+Not in 0.01
+  IP fragmentation, IPv6, congestion control, TCP options beyond MSS,
+  active open (connect), routing, DHCP

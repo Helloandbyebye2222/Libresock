@@ -1,0 +1,26 @@
+/*
+ * libresock - ICMP echo (RFC 792)
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Alexander
+ */
+#ifndef LIBRESOCK_ICMP_H
+#define LIBRESOCK_ICMP_H
+
+#include <stddef.h>
+#include <time.h>
+
+struct ls_netif;
+
+/* Handle an ICMP message received from src.  Only echo is answered. */
+void ls_icmp_input(struct ls_netif *nif, const unsigned char *src,
+		   const unsigned char *msg, size_t len, time_t now);
+
+/*
+ * Report "port unreachable" for the IPv4 packet orig, whose total length
+ * is len.  At most 10 a second are sent.
+ */
+void ls_icmp_port_unreachable(struct ls_netif *nif, const unsigned char *orig,
+			      size_t len, time_t now);
+
+#endif

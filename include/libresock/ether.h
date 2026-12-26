@@ -1,0 +1,57 @@
+/*
+ * libresock - Ethernet
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Alexander
+ */
+#ifndef LIBRESOCK_ETHER_H
+#define LIBRESOCK_ETHER_H
+
+#include <stddef.h>
+#include <time.h>
+
+#include "libresock/arp.h"
+#include "libresock/tcp.h"
+#include "libresock/udp.h"
+
+#define LS_ETH_ALEN     6
+#define LS_ETH_HDR_LEN  14
+#define LS_ETH_MIN_LEN  60	/* without the frame check sequence */
+#define LS_ETH_MTU      1500
+
+#define LS_ETH_P_IP     0x0800
+#define LS_ETH_P_ARP    0x0806
+
+/* One network interface.  Addresses are stored in network byte order. */
+struct ls_netif {
+	unsigned char mac[LS_ETH_ALEN];
+	unsigned char ip[4];
+	/* Transmit a complete frame.  Returns 0, or -1 on error. */
+	int (*xmit)(void *ctx, const unsigned char *frame, size_t len);
+	void *ctx;
+	struct ls_arp_cache arp;
+	struct ls_udp_port udp[LS_UDP_PORTS];
+	struct ls_tcp_listener tcp_listen[LS_TCP_LISTENERS];
+	struct ls_tcp_conn tcp[LS_TCP_CONNS];
+	uint32_t tcp_isn;	/* seed this randomly */
+	time_t icmp_sec;	/* rate limit for ICMP errors */
+	int icmp_count;
+	unsigned int ip_id;	/* next IPv4 identification */
+};
+
+/* Set up an interface with an empty ARP cache. */
+void ls_netif_init(struct ls_netif *nif, const unsigned char *mac,
+		   const unsigned char *ip,
+		   int (*xmit)(void *, const unsigned char *, size_t),
+		   void *ctx);
+
+/* Handle one received frame.  now is a monotonic time in seconds. */
+void ls_ether_input(struct ls_netif *nif, const unsigned char *frame,
+		    size_t len, time_t now);
+
+/* Send len bytes of payload.  Returns 0, or -1 on error. */
+int ls_ether_output(struct ls_netif *nif, const unsigned char *dst,
+		    unsigned int type, const unsigned char *payload,
+		    size_t len);
+
+#endif

@@ -1,0 +1,102 @@
+/*
+ * libresock - TCP (RFC 9293), passive open
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Alexander
+ */
+#ifndef LIBRESOCK_TCP_H
+#define LIBRESOCK_TCP_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <time.h>
+
+#define LS_IP_P_TCP       6
+#define LS_TCP_HDR_LEN    20
+#define LS_TCP_CONNS      16
+#define LS_TCP_LISTENERS  8
+#define LS_TCP_MSS        1460
+#define LS_TCP_WINDOW     8192	/* receive buffer */
+#define LS_TCP_SNDBUF     8192
+#define LS_TCP_RETRIES    8
+#define LS_TCP_MAX_BACKOFF 16	/* seconds */
+#define LS_TCP_LINGER     60	/* seconds; also the FIN-WAIT-2 limit */
+
+enum ls_tcp_state {
+	LS_TCP_FREE,
+	LS_TCP_SYN_RCVD,
+	LS_TCP_ESTABLISHED,
+	LS_TCP_FIN_WAIT_1,
+	LS_TCP_FIN_WAIT_2,
+	LS_TCP_CLOSE_WAIT,
+	LS_TCP_CLOSING,
+	LS_TCP_LAST_ACK,
+	LS_TCP_TIME_WAIT
+};
+
+enum ls_tcp_event {
+	LS_TCP_ACCEPT,		/* the handshake completed */
+	LS_TCP_DATA,		/* data is waiting: call ls_tcp_recv */
+	LS_TCP_SENT,		/* send buffer space became free */
+	LS_TCP_PEER_CLOSED,	/* the peer sent FIN; call ls_tcp_close */
+	LS_TCP_CLOSED		/* last event; forget the connection */
+};
+
+struct ls_netif;
+struct ls_tcp_conn;
+
+typedef void (*ls_tcp_handler)(struct ls_netif *nif, struct ls_tcp_conn *c,
+			       enum ls_tcp_event event, time_t now,
+			       void *ctx);
+
+struct ls_tcp_listener {
+	unsigned int port;	/* 0 means the slot is free */
+	ls_tcp_handler handler;
+	void *ctx;
+};
+
+struct ls_tcp_conn {
+	enum ls_tcp_state state;
+	unsigned char ip[4];		/* peer address */
+	unsigned int port, local_port;
+	uint32_t snd_una, snd_nxt;	/* oldest unacked, next to send */
+	uint32_t rcv_nxt;		/* next expected from the peer */
+	unsigned int mss;		/* the peer's limit */
+	time_t timer;			/* last transmission or activity */
+	int retries;
+	ls_tcp_handler handler;		/* NULL once CLOSED was reported */
+	void *ctx;
+	uint32_t snd_wl1, snd_wl2;	/* last window update */
+	unsigned int snd_wnd;		/* the peer's window */
+	int fin_pending, fin_sent, dupacks;
+	size_t snd_len, rcv_len;	/* bytes held in the buffers */
+	unsigned char sndbuf[LS_TCP_SNDBUF];	/* starts at snd_una */
+	unsigned char rcvbuf[LS_TCP_WINDOW];
+};
+
+/* Accept connections on port.  Returns 0 or -1. */
+int ls_tcp_listen(struct ls_netif *nif, unsigned int port,
+		  ls_tcp_handler handler, void *ctx);
+
+/* Queue data for sending.  Returns how many bytes were accepted. */
+size_t ls_tcp_send(struct ls_netif *nif, struct ls_tcp_conn *c,
+		   const unsigned char *data, size_t len, time_t now);
+
+/* Free space in the send buffer. */
+size_t ls_tcp_send_space(const struct ls_tcp_conn *c);
+
+/* Take up to len received bytes.  Returns how many were copied. */
+size_t ls_tcp_recv(struct ls_netif *nif, struct ls_tcp_conn *c,
+		   unsigned char *buf, size_t len, time_t now);
+
+/* Send FIN after any queued data.  Does nothing if already closing. */
+void ls_tcp_close(struct ls_netif *nif, struct ls_tcp_conn *c, time_t now);
+
+/* Handle a TCP segment (the IPv4 payload) received from src. */
+void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
+		  const unsigned char *seg, size_t len, time_t now);
+
+/* Run timers.  Call about once a second. */
+void ls_tcp_tick(struct ls_netif *nif, time_t now);
+
+#endif

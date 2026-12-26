@@ -1,0 +1,31 @@
+/*
+ * libresock - IPv4 (RFC 791)
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Alexander
+ */
+#ifndef LIBRESOCK_IP_H
+#define LIBRESOCK_IP_H
+
+#include <stddef.h>
+#include <time.h>
+
+#define LS_IP_HDR_LEN  20
+#define LS_IP_P_ICMP   1
+
+struct ls_netif;
+
+/* Handle an IPv4 packet (the Ethernet payload). */
+void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt,
+		 size_t len, time_t now);
+
+/*
+ * Send payload to dst, which must be on the local network.  Returns 0,
+ * or -1 on error.  If dst's MAC address is unknown, an ARP request is
+ * sent, the packet is dropped and -1 is returned.
+ */
+int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
+		 unsigned int proto, const unsigned char *payload,
+		 size_t len, time_t now);
+
+#endif

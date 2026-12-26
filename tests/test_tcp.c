@@ -1,0 +1,310 @@
+/*
+ * libresock - TCP tests
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Alexander
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "libresock/checksum.h"
+#include "libresock/ether.h"
+
+#define CHECK(x) do { if (!(x)) { \
+	fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); bad++; } } while (0)
+
+#define FIN 0x01
+#define SYN 0x02
+#define RST 0x04
+#define ACK 0x10
+
+static struct ls_netif nif;
+static unsigned char sent[1600];
+static int sent_count, accepts, peer_closes, closes, bad;
+static int auto_close;
+static unsigned int window = 8192;
+static int datas;
+static struct ls_tcp_conn *conn;
+
+static const unsigned char our_ip[4] = { 10, 0, 0, 2 };
+static const unsigned char peer_ip[4] = { 10, 0, 0, 1 };
+
+static int fake_xmit(void *ctx, const unsigned char *frame, size_t len)
+{
+	(void)ctx;
+	memcpy(sent, frame, len);
+	sent_count++;
+	return 0;
+}
+
+static void handler(struct ls_netif *n, struct ls_tcp_conn *c,
+		    enum ls_tcp_event e, time_t now, void *ctx)
+{
+	(void)ctx;
+	if (e == LS_TCP_ACCEPT) {
+		accepts++;
+		conn = c;
+	} else if (e == LS_TCP_PEER_CLOSED) {
+		peer_closes++;
+		if (auto_close)
+			ls_tcp_close(n, c, now);
+	} else if (e == LS_TCP_DATA) {
+		datas++;
+	} else if (e == LS_TCP_CLOSED) {
+		closes++;
+	}
+}
+
+static uint32_t get32(const unsigned char *p)
+{
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+	       ((uint32_t)p[2] << 8) | p[3];
+}
+
+/* Fields of the last segment the stack sent. */
+#define S_FLAGS sent[47]
+#define S_SEQ   get32(sent + 38)
+#define S_ACK   get32(sent + 42)
+
+static void feed(unsigned int dport, uint32_t seq, uint32_t ack,
+		 unsigned int flags, size_t dlen, int corrupt, time_t now)
+{
+	unsigned char p[12 + 20 + 100];
+	unsigned char *s = p + 12, *copy;
+	size_t len = 20 + dlen;
+	unsigned int sum;
+	int i;
+
+	memset(p, 0, sizeof(p));
+	memcpy(p, peer_ip, 4);
+	memcpy(p + 4, our_ip, 4);
+	p[9] = 6;
+	p[11] = (unsigned char)len;
+	s[0] = 0x0f; s[1] = 0xa0;	/* source port 4000 */
+	s[2] = (unsigned char)(dport >> 8);
+	s[3] = (unsigned char)dport;
+	for (i = 0; i < 4; i++) {
+		s[4 + i] = (unsigned char)(seq >> (24 - 8 * i));
+		s[8 + i] = (unsigned char)(ack >> (24 - 8 * i));
+	}
+	s[12] = 0x50;
+	s[13] = (unsigned char)flags;
+	s[14] = (unsigned char)(window >> 8);
+	s[15] = (unsigned char)window;
+	sum = ls_checksum(p, 12 + len) ^ (corrupt ? 1 : 0);
+	s[16] = (unsigned char)(sum >> 8);
+	s[17] = (unsigned char)sum;
+	copy = malloc(len);
+	if (copy == NULL)
+		exit(1);
+	memcpy(copy, s, len);
+	ls_tcp_input(&nif, peer_ip, copy, len, now);
+	free(copy);
+}
+
+/* Fresh stack; the peer starts at sequence number 1000. */
+static void reset(uint32_t isn)
+{
+	static const unsigned char mac[6] = { 2, 0, 0, 0, 0, 2 };
+	static const unsigned char arp[42] = {
+		2,0,0,0,0,2,  2,0,0,0,0,1,  8,6,
+		0,1,8,0,6,4,0,2,
+		2,0,0,0,0,1,  10,0,0,1,  2,0,0,0,0,2,  10,0,0,2
+	};
+
+	ls_netif_init(&nif, mac, our_ip, fake_xmit, NULL);
+	ls_ether_input(&nif, arp, sizeof(arp), 0);
+	nif.tcp_isn = isn;
+	ls_tcp_listen(&nif, 9, handler, NULL);
+	sent_count = accepts = peer_closes = closes = auto_close = 0;
+	conn = NULL;
+	window = 8192;
+	datas = 0;
+}
+
+/* Complete a handshake; returns our next sequence number. */
+static uint32_t open_conn(void)
+{
+	uint32_t next;
+
+	feed(9, 1000, 0, SYN, 0, 0, 0);
+	next = S_SEQ + 1;
+	feed(9, 1001, next, ACK, 0, 0, 0);
+	return next;
+}
+
+int main(void)
+{
+	uint32_t n;
+	int i;
+
+	reset(1);
+	feed(80, 1000, 0, SYN, 0, 0, 0);
+	CHECK(S_FLAGS == (RST | ACK) && S_ACK == 1001);
+	feed(9, 1000, 555, ACK, 0, 0, 0);
+	CHECK(S_FLAGS == RST && S_SEQ == 555);
+	sent_count = 0;
+	feed(9, 1000, 0, SYN, 0, 1, 0);		/* bad checksum */
+	feed(80, 1000, 0, RST, 0, 0, 0);	/* never answer RST */
+	CHECK(sent_count == 0);
+
+	/* Handshake, with a repeated SYN and a wrong ACK. */
+	reset(1);
+	feed(9, 1000, 0, SYN, 0, 0, 0);
+	n = S_SEQ + 1;
+	CHECK(S_FLAGS == (SYN | ACK) && S_ACK == 1001);
+	CHECK(sent[34 + 12] == 0x60 && sent[54] == 2);	/* MSS option */
+	feed(9, 1000, 0, SYN, 0, 0, 0);
+	CHECK(S_FLAGS == (SYN | ACK) && S_SEQ == n - 1 && accepts == 0);
+	feed(9, 1001, n + 5, ACK, 0, 0, 0);
+	CHECK(S_FLAGS == RST && accepts == 0);
+	feed(9, 1001, n, ACK, 0, 0, 0);
+	CHECK(accepts == 1 && conn->state == LS_TCP_ESTABLISHED);
+	CHECK(conn->mss == 536);
+
+	/* In-order data is acknowledged; a gap is not. */
+	feed(9, 1001, n, ACK, 10, 0, 0);
+	CHECK(S_ACK == 1011);
+	feed(9, 1050, n, ACK, 10, 0, 0);
+	CHECK(S_ACK == 1011);
+	feed(9, 1006, n, ACK, 10, 0, 0);	/* overlaps what we have */
+	CHECK(S_ACK == 1016);
+
+	/* Passive close. */
+	feed(9, 1016, n, FIN | ACK, 0, 0, 0);
+	CHECK(S_FLAGS == ACK && S_ACK == 1017 && peer_closes == 1);
+	CHECK(conn->state == LS_TCP_CLOSE_WAIT);
+	ls_tcp_close(&nif, conn, 0);
+	CHECK(S_FLAGS == (FIN | ACK) && S_SEQ == n);
+	feed(9, 1017, n + 1, ACK, 0, 0, 0);
+	CHECK(conn->state == LS_TCP_FREE && closes == 1);
+
+	/* Active close, across a sequence number wrap. */
+	reset(0xffffffffu - 64000);
+	n = open_conn();
+	CHECK(n == 0 && accepts == 1);
+	ls_tcp_close(&nif, conn, 0);
+	feed(9, 1001, n + 1, ACK, 0, 0, 0);
+	CHECK(conn->state == LS_TCP_FIN_WAIT_2);
+	feed(9, 1001, n + 1, FIN | ACK, 0, 0, 5);
+	CHECK(S_ACK == 1002 && conn->state == LS_TCP_TIME_WAIT && closes == 1);
+	sent_count = 0;
+	feed(9, 1001, n + 1, FIN | ACK, 0, 0, 30);	/* FIN again */
+	CHECK(sent_count == 1 && S_ACK == 1002);
+	ls_tcp_tick(&nif, 89);
+	CHECK(conn->state == LS_TCP_TIME_WAIT);
+	ls_tcp_tick(&nif, 90);
+	CHECK(conn->state == LS_TCP_FREE && closes == 1);
+
+	/* Simultaneous close. */
+	reset(1);
+	n = open_conn();
+	ls_tcp_close(&nif, conn, 0);
+	feed(9, 1001, n, FIN | ACK, 0, 0, 0);
+	CHECK(conn->state == LS_TCP_CLOSING);
+	feed(9, 1002, n + 1, ACK, 0, 0, 0);
+	CHECK(conn->state == LS_TCP_TIME_WAIT && closes == 1);
+
+	/* A handler that closes from inside the callback. */
+	reset(1);
+	n = open_conn();
+	auto_close = 1;
+	feed(9, 1001, n, FIN | ACK, 0, 0, 0);
+	CHECK(S_FLAGS == (FIN | ACK) && conn->state == LS_TCP_LAST_ACK);
+
+	/* RST must be exact. */
+	reset(1);
+	n = open_conn();
+	feed(9, 1100, 0, RST, 0, 0, 0);
+	CHECK(S_FLAGS == ACK && conn->state == LS_TCP_ESTABLISHED);
+	feed(9, 1001, 0, RST, 0, 0, 0);
+	CHECK(conn->state == LS_TCP_FREE && closes == 1);
+
+	/* An unanswered SYN-ACK is retried, then dropped silently. */
+	reset(1);
+	feed(9, 1000, 0, SYN, 0, 0, 0);
+	sent_count = 0;
+	for (i = 1; i < 200; i++)
+		ls_tcp_tick(&nif, i);
+	CHECK(sent_count == LS_TCP_RETRIES && closes == 0);
+	CHECK(nif.tcp[0].state == LS_TCP_FREE);
+
+	/* Receive, then read. */
+	{
+		static unsigned char big[LS_TCP_SNDBUF + 100];
+		unsigned char got[200];
+
+		reset(1);
+		n = open_conn();
+		feed(9, 1001, n, ACK, 10, 0, 0);
+		CHECK(datas == 1 && conn->rcv_len == 10);
+		CHECK(ls_tcp_recv(&nif, conn, got, 4, 0) == 4);
+		CHECK(ls_tcp_recv(&nif, conn, got, sizeof(got), 0) == 6);
+
+		/* Send: split by MSS (536 here), then retransmitted. */
+		for (i = 0; i < (int)sizeof(big); i++)
+			big[i] = (unsigned char)(i * 7);
+		sent_count = 0;
+		CHECK(ls_tcp_send(&nif, conn, big, 1000, 10) == 1000);
+		CHECK(sent_count == 2 && conn->snd_nxt == n + 1000);
+		CHECK(S_SEQ == n + 536 && memcmp(sent + 54, big + 536, 464) == 0);
+		sent_count = 0;
+		ls_tcp_tick(&nif, 11);
+		CHECK(sent_count == 0);
+		ls_tcp_tick(&nif, 12);
+		CHECK(sent_count == 2 && conn->snd_nxt == n + 1000);
+		feed(9, 1011, n + 536, ACK, 0, 0, 12);	/* partial ACK */
+		CHECK(conn->snd_len == 464 && conn->snd_una == n + 536);
+		CHECK(memcmp(conn->sndbuf, big + 536, 464) == 0);
+
+		/* Three duplicate ACKs resend at once. */
+		sent_count = 0;
+		for (i = 0; i < 3; i++)
+			feed(9, 1011, n + 536, ACK, 0, 0, 12);
+		CHECK(sent_count == 1 && S_SEQ == n + 536);
+
+		/* FIN waits for queued data. */
+		feed(9, 1011, n + 1000, ACK, 0, 0, 12);
+		window = 100;
+		feed(9, 1011, n + 1000, ACK, 0, 0, 12);
+		CHECK(ls_tcp_send(&nif, conn, big, 150, 12) == 150);
+		ls_tcp_close(&nif, conn, 12);
+		CHECK(!conn->fin_sent && conn->state == LS_TCP_FIN_WAIT_1);
+		feed(9, 1011, n + 1100, ACK, 0, 0, 12);
+		CHECK(conn->fin_sent && S_FLAGS == (FIN | ACK));
+		feed(9, 1011, n + 1151, ACK, 0, 0, 12);
+		CHECK(conn->state == LS_TCP_FIN_WAIT_2);
+
+		/* A shut window is probed, and never kills the link. */
+		reset(1);
+		window = 0;
+		n = open_conn();
+		sent_count = 0;
+		CHECK(ls_tcp_send(&nif, conn, big, sizeof(big), 0) ==
+		      LS_TCP_SNDBUF);
+		CHECK(sent_count == 0);
+		for (i = 1; i < 500; i++) {
+			ls_tcp_tick(&nif, i);
+			feed(9, 1001, n, ACK, 0, 0, i);
+		}
+		CHECK(sent_count > 5 && conn->state == LS_TCP_ESTABLISHED);
+		window = 8192;
+		feed(9, 1001, n + 1, ACK, 0, 0, 500);
+		CHECK(conn->snd_nxt == n + LS_TCP_SNDBUF);
+
+		/* A full receive buffer shuts our window. */
+		reset(1);
+		n = open_conn();
+		for (i = 0; i < 90; i++)
+			feed(9, 1001 + 100 * i, n, ACK, 100, 0, 0);
+		CHECK(conn->rcv_len == LS_TCP_WINDOW);
+		CHECK(sent[48] == 0 && sent[49] == 0);
+		sent_count = 0;
+		CHECK(ls_tcp_recv(&nif, conn, big, 2000, 0) == 2000);
+		CHECK(sent_count == 1 && sent[48] == 2000 >> 8);
+	}
+
+	printf("%s\n", bad ? "TCP tests failed" : "TCP tests passed");
+	return bad != 0;
+}

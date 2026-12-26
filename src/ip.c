@@ -1,0 +1,90 @@
+/*
+ * libresock - IPv4 (RFC 791)
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Alexander
+ */
+#include <string.h>
+
+#include "libresock/checksum.h"
+#include "libresock/ether.h"
+#include "libresock/icmp.h"
+#include "libresock/ip.h"
+
+#define IP_TTL 64
+
+/* Reject sources we must never reply to. */
+static int bad_source(const struct ls_netif *nif, const unsigned char *ip)
+{
+	return ip[0] == 0 || ip[0] == 127 || ip[0] >= 224 ||
+	       memcmp(ip, nif->ip, 4) == 0;
+}
+
+void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt,
+		 size_t len, time_t now)
+{
+	size_t hlen, total;
+
+	if (len < LS_IP_HDR_LEN || (pkt[0] >> 4) != 4)
+		return;
+	hlen = (size_t)(pkt[0] & 0x0f) * 4;
+	total = ((size_t)pkt[2] << 8) | pkt[3];
+	/* len may exceed total because of Ethernet padding. */
+	if (hlen < LS_IP_HDR_LEN || total < hlen || total > len)
+		return;
+	if (ls_checksum(pkt, hlen) != 0)
+		return;
+	/* More-fragments flag or a fragment offset: no reassembly yet. */
+	if ((pkt[6] & 0x3f) || pkt[7])
+		return;
+	if (memcmp(pkt + 16, nif->ip, 4) != 0 || bad_source(nif, pkt + 12))
+		return;
+
+	if (pkt[9] == LS_IP_P_ICMP)
+		ls_icmp_input(nif, pkt + 12, pkt + hlen, total - hlen, now);
+	else if (pkt[9] == LS_IP_P_TCP)
+		ls_tcp_input(nif, pkt + 12, pkt + hlen, total - hlen, now);
+	else if (pkt[9] == LS_IP_P_UDP &&
+		 ls_udp_input(nif, pkt + 12, pkt + hlen, total - hlen,
+			      now) != 0)
+		ls_icmp_port_unreachable(nif, pkt, total, now);
+}
+
+int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
+		 unsigned int proto, const unsigned char *payload,
+		 size_t len, time_t now)
+{
+	unsigned char pkt[LS_ETH_MTU];
+	const unsigned char *mac;
+	unsigned int sum;
+	size_t total;
+
+	if (len > LS_ETH_MTU - LS_IP_HDR_LEN)
+		return -1;
+
+	mac = ls_arp_lookup(&nif->arp, dst, now);
+	if (mac == NULL) {
+		ls_arp_request(nif, dst);
+		return -1;
+	}
+
+	total = LS_IP_HDR_LEN + len;
+	memset(pkt, 0, LS_IP_HDR_LEN);
+	pkt[0] = 0x45;		/* version 4, five header words */
+	pkt[2] = (unsigned char)(total >> 8);
+	pkt[3] = (unsigned char)(total & 0xff);
+	pkt[4] = (unsigned char)((nif->ip_id >> 8) & 0xff);
+	pkt[5] = (unsigned char)(nif->ip_id & 0xff);
+	nif->ip_id++;
+	pkt[6] = 0x40;		/* don't fragment */
+	pkt[8] = IP_TTL;
+	pkt[9] = (unsigned char)proto;
+	memcpy(pkt + 12, nif->ip, 4);
+	memcpy(pkt + 16, dst, 4);
+	sum = ls_checksum(pkt, LS_IP_HDR_LEN);
+	pkt[10] = (unsigned char)(sum >> 8);
+	pkt[11] = (unsigned char)(sum & 0xff);
+	memcpy(pkt + LS_IP_HDR_LEN, payload, len);
+
+	return ls_ether_output(nif, mac, LS_ETH_P_IP, pkt, total);
+}

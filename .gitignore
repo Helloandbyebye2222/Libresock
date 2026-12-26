@@ -1,0 +1,9 @@
+*.o
+*.a
+libresockd
+tests/test_dump
+tests/test_arp
+tests/test_ip
+tests/test_udp
+tests/test_tcp
+__pycache__/

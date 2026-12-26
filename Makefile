@@ -1,0 +1,46 @@
+# libresock - a free TCP/IP stack
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Alexander
+
+CC       = cc
+AR       = ar
+CFLAGS   = -std=gnu89 -Wall -Wextra -Wdeclaration-after-statement -g
+CPPFLAGS = -Iinclude
+
+LIB      = libresock.a
+DAEMON   = libresockd
+LIBOBJS  = src/tap.o src/dump.o src/ether.o src/arp.o \
+	  src/checksum.o src/ip.o src/icmp.o src/udp.o src/tcp.o
+HEADERS  = include/libresock/tap.h include/libresock/dump.h \
+	  include/libresock/ether.h include/libresock/arp.h \
+	  include/libresock/checksum.h include/libresock/ip.h \
+	  include/libresock/icmp.h include/libresock/udp.h \
+	  include/libresock/tcp.h
+
+all: $(LIB) $(DAEMON)
+
+$(LIB): $(LIBOBJS)
+	$(AR) rcs $@ $(LIBOBJS)
+
+$(DAEMON): apps/libresockd.o $(LIB)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ apps/libresockd.o $(LIB)
+
+TESTS    = tests/test_dump tests/test_arp tests/test_ip tests/test_udp tests/test_tcp
+TESTOBJS = $(TESTS:=.o)
+
+$(TESTS): %: %.o $(LIB)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LIB)
+
+$(LIBOBJS) apps/libresockd.o $(TESTOBJS): $(HEADERS)
+
+check: $(TESTS)
+	./tests/test_dump
+	./tests/test_arp
+	./tests/test_ip
+	./tests/test_udp
+	./tests/test_tcp
+
+clean:
+	rm -f src/*.o apps/*.o tests/*.o $(LIB) $(DAEMON) $(TESTS)
+
+.PHONY: all check clean

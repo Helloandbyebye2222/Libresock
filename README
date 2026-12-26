@@ -1,0 +1,78 @@
+libresock 0.01
+==============
+
+A free TCP/IP stack that runs in Linux userspace over a TAP device.
+Written in GNU C89.  Author: Alexander.
+
+Status
+------
+Version 0.01.  libresockd answers on 10.0.0.2:
+
+  ARP, ping
+  UDP port 7    echo
+  TCP port 7    echo
+  TCP port 9    discard
+
+The library offers ls_udp_bind/ls_udp_send and ls_tcp_listen/ls_tcp_send/
+ls_tcp_recv/ls_tcp_close.  Both APIs are callback based; see the headers
+in include/libresock and the daemon in apps/.
+
+Limitations
+-----------
+  - No IP fragmentation, IPv6, routing or DHCP.
+  - TCP accepts connections but cannot open them.
+  - No congestion control, round-trip time estimate or window scaling.
+    Retransmission timers count whole seconds.
+  - Out-of-order TCP segments are dropped and must be sent again.
+  - Sequence numbers can be guessed.  Do not expose libresock to an
+    untrusted network.
+
+Building
+--------
+You need a C compiler, make and the Linux kernel headers.
+
+  make          build libresock.a and libresockd
+  make check    run the tests
+  make clean    remove build output
+
+Running
+-------
+Create the interface once (it lasts until reboot):
+
+  sudo ip tuntap add dev tap0 mode tap user $USER
+  sudo ip addr add 10.0.0.1/24 dev tap0
+  sudo ip link set tap0 up
+
+Then, in one terminal:
+
+  ./libresockd tap0        (add -v before tap0 to dump frames)
+
+and in another:
+
+  ping -c 3 10.0.0.2
+  ip neigh show dev tap0
+
+Ping should get replies, and the last command should show 10.0.0.2 at 02:00:00:00:00:02.
+
+To test UDP, type a line and it should come back:
+
+  nc -u 10.0.0.2 7
+
+To test TCP echo (Ctrl-D ends), and to check 100000 bytes end to end
+(needs Python 3):
+
+  nc -N 10.0.0.2 7
+  python3 tests/echo_client.py
+
+To simulate a bad network, drop 5 percent of all frames:
+
+  ./libresockd -l 5 tap0
+
+Remove the interface with:
+
+  sudo ip tuntap del dev tap0 mode tap
+
+License
+-------
+GNU General Public License, version 2 or (at your option) any later
+version.  See COPYING.  libresock comes with NO WARRANTY.
