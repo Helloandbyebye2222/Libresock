@@ -5,6 +5,7 @@
  * Copyright (C) 2026 Alexander
  */
 #include "libresock/dump.h"
+#include "bytes.h"
 
 #define ETH_HDR_LEN 14
 
@@ -36,7 +37,7 @@ void ls_dump_frame(FILE *out, const unsigned char *buf, size_t len)
 	if (len < ETH_HDR_LEN) {
 		fprintf(out, "short frame, %lu bytes\n", (unsigned long)len);
 	} else {
-		type = ((unsigned int)buf[12] << 8) | buf[13];
+		type = get16(buf + 12);
 		dump_mac(out, buf + 6);
 		fprintf(out, " -> ");
 		dump_mac(out, buf);

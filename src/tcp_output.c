@@ -6,16 +6,9 @@
  */
 #include <string.h>
 
+#include "bytes.h"
 #include "libresock/checksum.h"
 #include "tcp_internal.h"
-
-static void put32(unsigned char *p, uint32_t v)
-{
-	p[0] = (unsigned char)(v >> 24);
-	p[1] = (unsigned char)(v >> 16);
-	p[2] = (unsigned char)(v >> 8);
-	p[3] = (unsigned char)v;
-}
 
 unsigned int ls_tcp_checksum(const unsigned char *src, const unsigned char *dst,
 			     const unsigned char *seg, size_t len)
@@ -43,20 +36,16 @@ static int emit_data(struct ls_netif *nif, const unsigned char *dst,
 	unsigned int sum;
 
 	memset(seg, 0, LS_TCP_HDR_LEN + 4);
-	seg[0] = (unsigned char)(sport >> 8);
-	seg[1] = (unsigned char)(sport & 0xff);
-	seg[2] = (unsigned char)(dport >> 8);
-	seg[3] = (unsigned char)(dport & 0xff);
+	put16(seg, sport);
+	put16(seg + 2, dport);
 	put32(seg + 4, seq);
 	put32(seg + 8, ack);
 	seg[13] = (unsigned char)flags;
-	seg[14] = (unsigned char)(window >> 8);
-	seg[15] = (unsigned char)(window & 0xff);
+	put16(seg + 14, (unsigned int)window);
 	if (flags & SYN) {
 		seg[20] = 2; /* MSS option, 4 bytes */
 		seg[21] = 4;
-		seg[22] = LS_TCP_MSS >> 8;
-		seg[23] = LS_TCP_MSS & 0xff;
+		put16(seg + 22, LS_TCP_MSS);
 		len += 4;
 	}
 	seg[12] = (unsigned char)((len / 4) << 4);
@@ -65,8 +54,7 @@ static int emit_data(struct ls_netif *nif, const unsigned char *dst,
 		len += dlen;
 	}
 	sum = ls_tcp_checksum(nif->ip, dst, seg, len);
-	seg[16] = (unsigned char)(sum >> 8);
-	seg[17] = (unsigned char)(sum & 0xff);
+	put16(seg + 16, sum);
 	return ls_ip_output(nif, dst, LS_IP_P_TCP, seg, len, now);
 }
 

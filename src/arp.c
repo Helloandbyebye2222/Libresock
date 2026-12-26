@@ -8,6 +8,7 @@
 
 #include "libresock/arp.h"
 #include "libresock/ether.h"
+#include "bytes.h"
 
 /*
  * Packet layout: htype(2) ptype(2) hlen(1) plen(1) oper(2)
@@ -88,7 +89,7 @@ void ls_arp_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 	/* len may be larger than needed because of Ethernet padding. */
 	if (len < LS_ARP_LEN || memcmp(pkt, fixed, sizeof(fixed)) != 0)
 		return;
-	oper = ((unsigned int)pkt[6] << 8) | pkt[7];
+	oper = get16(pkt + 6);
 	if (oper != ARP_REQUEST && oper != ARP_REPLY)
 		return;
 
@@ -120,8 +121,7 @@ void ls_arp_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 		return;
 
 	memcpy(reply, fixed, sizeof(fixed));
-	reply[6] = 0;
-	reply[7] = ARP_REPLY;
+	put16(reply + 6, ARP_REPLY);
 	memcpy(reply + 8, nif->mac, 6);
 	memcpy(reply + 14, nif->ip, 4);
 	memcpy(reply + 18, sha, 6);

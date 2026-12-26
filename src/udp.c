@@ -6,6 +6,7 @@
  */
 #include <string.h>
 
+#include "bytes.h"
 #include "libresock/checksum.h"
 #include "libresock/ether.h"
 #include "libresock/ip.h"
@@ -76,22 +77,17 @@ int ls_udp_send(struct ls_netif *nif, const unsigned char *dst,
 	    dst_port > 0xffff)
 		return -1;
 
-	seg[0] = (unsigned char)(src_port >> 8);
-	seg[1] = (unsigned char)(src_port & 0xff);
-	seg[2] = (unsigned char)(dst_port >> 8);
-	seg[3] = (unsigned char)(dst_port & 0xff);
-	seg[4] = (unsigned char)(total >> 8);
-	seg[5] = (unsigned char)(total & 0xff);
-	seg[6] = 0;
-	seg[7] = 0;
+	put16(seg, src_port);
+	put16(seg + 2, dst_port);
+	put16(seg + 4, (unsigned int)total);
+	put16(seg + 6, 0);
 	if (len)
 		memcpy(seg + LS_UDP_HDR_LEN, data, len);
 
 	sum = udp_checksum(nif->ip, dst, seg, total);
 	if (sum == 0)
 		sum = 0xffff; /* 0 on the wire means "no checksum" */
-	seg[6] = (unsigned char)(sum >> 8);
-	seg[7] = (unsigned char)(sum & 0xff);
+	put16(seg + 6, sum);
 
 	return ls_ip_output(nif, dst, LS_IP_P_UDP, seg, total, now);
 }
@@ -105,7 +101,7 @@ int ls_udp_input(struct ls_netif *nif, const unsigned char *src,
 
 	if (len < LS_UDP_HDR_LEN)
 		return 0;
-	total = ((size_t)seg[4] << 8) | seg[5];
+	total = get16(seg + 4);
 	if (total < LS_UDP_HDR_LEN || total > len ||
 	    total > LS_UDP_HDR_LEN + LS_UDP_MAX_DATA)
 		return 0;
@@ -113,8 +109,8 @@ int ls_udp_input(struct ls_netif *nif, const unsigned char *src,
 		return 0;
 
 	memcpy(peer.ip, src, 4);
-	peer.port = ((unsigned int)seg[0] << 8) | seg[1];
-	peer.local_port = ((unsigned int)seg[2] << 8) | seg[3];
+	peer.port = get16(seg);
+	peer.local_port = get16(seg + 2);
 	if (peer.local_port == 0)
 		return 0;
 	p = find(nif, peer.local_port);

@@ -6,13 +6,8 @@
  */
 #include <string.h>
 
+#include "bytes.h"
 #include "tcp_internal.h"
-
-static uint32_t get32(const unsigned char *p)
-{
-	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
-	       ((uint32_t)p[2] << 8) | p[3];
-}
 
 /*
  * Note that [start, end) is held beyond a gap, joining ranges that touch.
@@ -77,8 +72,7 @@ static unsigned int parse_mss(const unsigned char *seg, size_t hlen)
 		if (i + 1 >= hlen || seg[i + 1] < 2 || i + seg[i + 1] > hlen)
 			break;
 		if (seg[i] == 2 && seg[i + 1] == 4) {
-			unsigned int mss =
-				((unsigned int)seg[i + 2] << 8) | seg[i + 3];
+			unsigned int mss = get16(seg + i + 2);
 
 			if (mss == 0)
 				break;
@@ -119,7 +113,7 @@ static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
 	c->peer_mss = parse_mss(seg, hlen);
 	ls_tcp_pmtu_start(nif, c, now);
 	c->snd_una = ack;
-	c->snd_wnd = ((unsigned int)seg[14] << 8) | seg[15];
+	c->snd_wnd = get16(seg + 14);
 	c->max_wnd = c->snd_wnd;
 	c->snd_wl1 = seq;
 	c->snd_wl2 = ack;
@@ -136,8 +130,8 @@ static void unknown(struct ls_netif *nif, const unsigned char *src,
 		    const unsigned char *seg, size_t hlen, size_t dlen,
 		    ls_time_t now)
 {
-	unsigned int sport = ((unsigned int)seg[0] << 8) | seg[1];
-	unsigned int dport = ((unsigned int)seg[2] << 8) | seg[3];
+	unsigned int sport = get16(seg);
+	unsigned int dport = get16(seg + 2);
 	unsigned int flags = seg[13];
 	uint32_t seq = get32(seg + 4);
 	struct ls_tcp_listener *l = ls_tcp_listener(nif, dport);
@@ -195,8 +189,8 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 		return;
 	if (ls_tcp_checksum(src, nif->ip, seg, len) != 0)
 		return;
-	sport = ((unsigned int)seg[0] << 8) | seg[1];
-	dport = ((unsigned int)seg[2] << 8) | seg[3];
+	sport = get16(seg);
+	dport = get16(seg + 2);
 	if (sport == 0 || dport == 0)
 		return;
 	flags = seg[13];
@@ -263,7 +257,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 	if (!(flags & ACK))
 		return;
 
-	window = ((size_t)seg[14] << 8) | seg[15];
+	window = get16(seg + 14);
 	if (c->state == LS_TCP_SYN_RCVD) {
 		if (ack != c->snd_nxt) {
 			ls_tcp_send_rst(nif, src, dport, sport, ack, 0, RST,

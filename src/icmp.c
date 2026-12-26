@@ -10,12 +10,14 @@
 #include "libresock/ether.h"
 #include "libresock/icmp.h"
 #include "libresock/ip.h"
+#include "bytes.h"
 
-#define ICMP_ECHO_REPLY	  0
-#define ICMP_UNREACHABLE  3
-#define ICMP_FRAG_NEEDED  4 /* code, RFC 1191 */
-#define ICMP_ECHO_REQUEST 8
-#define ICMP_HDR_LEN	  8
+#define ICMP_ECHO_REPLY	      0
+#define ICMP_UNREACHABLE      3
+#define ICMP_PORT_UNREACHABLE 3 /* code */
+#define ICMP_FRAG_NEEDED      4 /* code, RFC 1191 */
+#define ICMP_ECHO_REQUEST     8
+#define ICMP_HDR_LEN	      8
 
 void ls_icmp_input(struct ls_netif *nif, const unsigned char *src,
 		   const unsigned char *msg, size_t len, ls_time_t now)
@@ -29,7 +31,7 @@ void ls_icmp_input(struct ls_netif *nif, const unsigned char *src,
 		return;
 	if (msg[0] == ICMP_UNREACHABLE && msg[1] == ICMP_FRAG_NEEDED) {
 		ls_tcp_frag_needed(nif, msg + ICMP_HDR_LEN, len - ICMP_HDR_LEN,
-				   ((unsigned int)msg[6] << 8) | msg[7], now);
+				   get16(msg + 6), now);
 		return;
 	}
 	if (msg[0] != ICMP_ECHO_REQUEST || msg[1] != 0)
@@ -37,11 +39,9 @@ void ls_icmp_input(struct ls_netif *nif, const unsigned char *src,
 
 	memcpy(reply, msg, len);
 	reply[0] = ICMP_ECHO_REPLY;
-	reply[2] = 0;
-	reply[3] = 0;
+	put16(reply + 2, 0);
 	sum = ls_checksum(reply, len);
-	reply[2] = (unsigned char)(sum >> 8);
-	reply[3] = (unsigned char)(sum & 0xff);
+	put16(reply + 2, sum);
 
 	ls_ip_output(nif, src, LS_IP_P_ICMP, reply, len, now);
 }
@@ -65,12 +65,11 @@ void ls_icmp_port_unreachable(struct ls_netif *nif, const unsigned char *orig,
 	nif->icmp_count++;
 
 	memset(msg, 0, ICMP_HDR_LEN);
-	msg[0] = 3; /* destination unreachable */
-	msg[1] = 3; /* port */
+	msg[0] = ICMP_UNREACHABLE;
+	msg[1] = ICMP_PORT_UNREACHABLE;
 	memcpy(msg + ICMP_HDR_LEN, orig, quote);
 	sum = ls_checksum(msg, ICMP_HDR_LEN + quote);
-	msg[2] = (unsigned char)(sum >> 8);
-	msg[3] = (unsigned char)(sum & 0xff);
+	put16(msg + 2, sum);
 	ls_ip_output(nif, orig + 12, LS_IP_P_ICMP, msg, ICMP_HDR_LEN + quote,
 		     now);
 }

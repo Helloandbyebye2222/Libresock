@@ -6,6 +6,7 @@
  */
 #include <string.h>
 
+#include "bytes.h"
 #include "siphash.h"
 #include "tcp_internal.h"
 
@@ -65,11 +66,9 @@ static uint64_t secret_hash(const struct ls_netif *nif, unsigned int use,
 
 	in[0] = (unsigned char)use;
 	memcpy(in + 1, nif->ip, 4);
-	in[5] = (unsigned char)(lport >> 8);
-	in[6] = (unsigned char)(lport & 0xff);
+	put16(in + 5, lport);
 	memcpy(in + 7, ip, 4);
-	in[11] = (unsigned char)(rport >> 8);
-	in[12] = (unsigned char)(rport & 0xff);
+	put16(in + 11, rport);
 	return ls_siphash(nif->tcp_secret, in, sizeof(in));
 }
 
@@ -312,10 +311,9 @@ void ls_tcp_frag_needed(struct ls_netif *nif, const unsigned char *quote,
 	    memcmp(quote + 12, nif->ip, 4) != 0)
 		return;
 	t = quote + hlen;
-	lport = ((unsigned int)t[0] << 8) | t[1];
-	rport = ((unsigned int)t[2] << 8) | t[3];
-	seq = ((uint32_t)t[4] << 24) | ((uint32_t)t[5] << 16) |
-	      ((uint32_t)t[6] << 8) | t[7];
+	lport = get16(t);
+	rport = get16(t + 2);
+	seq = get32(t + 4);
 
 	mss = mtu > LS_IP_HDR_LEN + LS_TCP_HDR_LEN + MIN_PMTU_MSS
 		      ? mtu - LS_IP_HDR_LEN - LS_TCP_HDR_LEN

@@ -7,16 +7,12 @@
 #include <string.h>
 
 #include "libresock/dns.h"
+#include "bytes.h"
 
 #define HDR_LEN	   12
 #define TYPE_A	   1
 #define TYPE_CNAME 5
 #define CLASS_IN   1
-
-static unsigned int get16(const unsigned char *p)
-{
-	return ((unsigned int)p[0] << 8) | p[1];
-}
 
 static int lower(int c)
 {
@@ -47,8 +43,7 @@ int ls_dns_build_query(unsigned char *buf, size_t size, unsigned int id,
 		return -1;
 
 	memset(buf, 0, HDR_LEN);
-	buf[0] = (unsigned char)(id >> 8);
-	buf[1] = (unsigned char)(id & 0xff);
+	put16(buf, id);
 	buf[2] = 0x01; /* recursion desired */
 	buf[5] = 1;    /* one question */
 
@@ -151,8 +146,7 @@ enum ls_dns_status ls_dns_parse_reply(const unsigned char *msg, size_t len,
 			return LS_DNS_BAD;
 		type = get16(msg + pos);
 		class = get16(msg + pos + 2);
-		ttl = ((uint32_t)get16(msg + pos + 4) << 16) |
-		      get16(msg + pos + 6);
+		ttl = get32(msg + pos + 4);
 		rdlen = get16(msg + pos + 8);
 		pos += 10;
 		if (rdlen > len - pos)

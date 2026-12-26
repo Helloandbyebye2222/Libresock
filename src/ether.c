@@ -9,6 +9,7 @@
 
 #include "libresock/ether.h"
 #include "libresock/ip.h"
+#include "bytes.h"
 
 void ls_netif_init(struct ls_netif *nif, const unsigned char *mac,
 		   const unsigned char *ip,
@@ -23,17 +24,11 @@ void ls_netif_init(struct ls_netif *nif, const unsigned char *mac,
 	nif->tcp_probe_wait = LS_TCP_PROBE_WAIT;
 }
 
-static uint32_t word(const unsigned char *a)
-{
-	return ((uint32_t)a[0] << 24) | ((uint32_t)a[1] << 16) |
-	       ((uint32_t)a[2] << 8) | a[3];
-}
-
 int ls_netif_set_route(struct ls_netif *nif, const unsigned char *netmask,
 		       const unsigned char *gateway)
 {
-	uint32_t mask = word(netmask), ip = word(nif->ip);
-	uint32_t gw = gateway != NULL ? word(gateway) : 0;
+	uint32_t mask = get32(netmask), ip = get32(nif->ip);
+	uint32_t gw = gateway != NULL ? get32(gateway) : 0;
 	uint32_t host = ~mask;
 
 	/* The one bits must be contiguous, from the top. */
@@ -66,7 +61,7 @@ void ls_ether_input(struct ls_netif *nif, const unsigned char *frame,
 	    memcmp(frame, bcast, LS_ETH_ALEN) != 0)
 		return;
 
-	type = ((unsigned int)frame[12] << 8) | frame[13];
+	type = get16(frame + 12);
 	if (type == LS_ETH_P_ARP)
 		ls_arp_input(nif, frame + LS_ETH_HDR_LEN, len - LS_ETH_HDR_LEN,
 			     now);
@@ -86,8 +81,7 @@ int ls_ether_output(struct ls_netif *nif, const unsigned char *dst,
 
 	memcpy(frame, dst, LS_ETH_ALEN);
 	memcpy(frame + 6, nif->mac, LS_ETH_ALEN);
-	frame[12] = (unsigned char)(type >> 8);
-	frame[13] = (unsigned char)(type & 0xff);
+	put16(frame + 12, type);
 	memcpy(frame + LS_ETH_HDR_LEN, payload, len);
 
 	total = LS_ETH_HDR_LEN + len;

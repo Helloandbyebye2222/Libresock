@@ -23,7 +23,7 @@ HEADERS  = include/libresock/tap.h include/libresock/dump.h \
 	  include/libresock/icmp.h include/libresock/udp.h \
 	  include/libresock/tcp.h include/libresock/time.h \
 	  include/libresock/dns.h \
-	  src/tcp_internal.h src/siphash.h
+	  src/tcp_internal.h src/siphash.h src/bytes.h
 
 all: $(LIB) $(DAEMON)
 

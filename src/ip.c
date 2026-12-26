@@ -10,6 +10,7 @@
 #include "libresock/ether.h"
 #include "libresock/icmp.h"
 #include "libresock/ip.h"
+#include "bytes.h"
 
 #define IP_TTL 64
 
@@ -54,7 +55,7 @@ void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 	if (len < LS_IP_HDR_LEN || (pkt[0] >> 4) != 4)
 		return;
 	hlen = (size_t)(pkt[0] & 0x0f) * 4;
-	total = ((size_t)pkt[2] << 8) | pkt[3];
+	total = get16(pkt + 2);
 	/* len may exceed total because of Ethernet padding. */
 	if (hlen < LS_IP_HDR_LEN || total < hlen || total > len)
 		return;
@@ -100,19 +101,15 @@ int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
 	total = LS_IP_HDR_LEN + len;
 	memset(pkt, 0, LS_IP_HDR_LEN);
 	pkt[0] = 0x45; /* version 4, five header words */
-	pkt[2] = (unsigned char)(total >> 8);
-	pkt[3] = (unsigned char)(total & 0xff);
-	pkt[4] = (unsigned char)((nif->ip_id >> 8) & 0xff);
-	pkt[5] = (unsigned char)(nif->ip_id & 0xff);
-	nif->ip_id++;
+	put16(pkt + 2, (unsigned int)total);
+	put16(pkt + 4, nif->ip_id++);
 	pkt[6] = 0x40; /* don't fragment */
 	pkt[8] = IP_TTL;
 	pkt[9] = (unsigned char)proto;
 	memcpy(pkt + 12, nif->ip, 4);
 	memcpy(pkt + 16, dst, 4);
 	sum = ls_checksum(pkt, LS_IP_HDR_LEN);
-	pkt[10] = (unsigned char)(sum >> 8);
-	pkt[11] = (unsigned char)(sum & 0xff);
+	put16(pkt + 10, sum);
 	memcpy(pkt + LS_IP_HDR_LEN, payload, len);
 
 	return ls_ether_output(nif, mac, LS_ETH_P_IP, pkt, total);
