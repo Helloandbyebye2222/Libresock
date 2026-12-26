@@ -320,11 +320,11 @@ Step 3: Window scaling (RFC 7323)
   [x] Done when: a large transfer over a slow path is faster
 
 Release 0.08
-  [ ] All tests pass with gcc and clang
-  [ ] Run the tests under AddressSanitizer
-  [ ] make format-check passes
-  [ ] Update README
-  [ ] Tag version 0.08
+  [x] All tests pass with gcc and clang
+  [x] Run the tests under AddressSanitizer
+  [x] make format-check passes
+  [x] Update README
+  [x] Tag version 0.08
 
 Not in 0.08
   IPv6, IP fragmentation, DNS over TCP, UDP path MTU

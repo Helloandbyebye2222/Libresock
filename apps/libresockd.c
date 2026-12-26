@@ -525,7 +525,7 @@ int main(int argc, char **argv)
 	if (!use_dhcp) {
 		if (have_server && start_dns(&dns, &nif, server) != 0)
 			return 2;
-		printf("libresockd 0.07: 10.0.0.2 on %s\n", ifname);
+		printf("libresockd 0.08: 10.0.0.2 on %s\n", ifname);
 	} else {
 		unsigned char key[16];
 
@@ -544,7 +544,7 @@ int main(int argc, char **argv)
 			fprintf(stderr, "libresockd: cannot start DHCP\n");
 			return 1;
 		}
-		printf("libresockd 0.07: DHCP on %s\n", ifname);
+		printf("libresockd 0.08: DHCP on %s\n", ifname);
 	}
 	fflush(stdout);
 

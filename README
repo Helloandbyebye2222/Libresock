@@ -1,4 +1,4 @@
-libresock 0.07
+libresock 0.08
 ==============
 
 A free TCP/IP stack that runs in Linux userspace over a TAP device.
@@ -6,7 +6,7 @@ Written in GNU C89.  Author: Alexander.
 
 Status
 ------
-Version 0.07.  libresockd answers on 10.0.0.2, or with -D on the address
+Version 0.08.  libresockd answers on 10.0.0.2, or with -D on the address
 it gets by DHCP:
 
   ARP, ping
@@ -26,10 +26,15 @@ and gateway, checks by ARP that the address is free, and renews the
 lease.  If the address is lost or changes, all TCP connections are
 closed.
 
+A packet for a next hop whose MAC address is not yet known is held and
+sent when the ARP reply arrives.
+
 Limitations
 -----------
   - No IP fragmentation or IPv6.  Routing is one netmask and one
     default gateway.
+  - At most 8 packets wait for ARP, 3 for any one next hop, each for up
+    to 3 seconds.  Any more are dropped.
   - DNS is A records over UDP only, from one server.  A truncated reply
     is an error, pending lookups cannot be cancelled, and failed lookups
     are not cached.
