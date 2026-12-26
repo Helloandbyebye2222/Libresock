@@ -1,4 +1,4 @@
-libresock 0.09
+libresock 0.10
 ==============
 
 A free TCP/IP stack that runs in Linux userspace over a TAP device.
@@ -6,7 +6,7 @@ Written in GNU C89.  Author: Alexander.
 
 Status
 ------
-Version 0.09.  libresockd answers on 10.0.0.2, or with -D on the address
+Version 0.10.  libresockd answers on 10.0.0.2, or with -D on the address
 it gets by DHCP:
 
   ARP, ping
@@ -34,6 +34,9 @@ Fragmented IPv4 datagrams are reassembled, and ICMP and UDP packets too
 large for one frame are sent as fragments.  UDP carries up to 65507
 bytes.  Two ends that connect to each other at once (TCP simultaneous
 open) get one connection.
+
+TCP uses timestamps (RFC 7323) with peers that offer them, for round
+trip times and to reject old segments.
 
 Limitations
 -----------
