@@ -87,10 +87,11 @@ libresock 0.03 checklist
 ========================
 
 Step 1: Secure sequence numbers
-  [ ] Keyed hash of addresses and ports plus a clock (RFC 6528)
-  [ ] Seed the key from /dev/urandom
-  [ ] Tests, and update the README warning
-  [ ] Done when: initial sequence numbers cannot be predicted from
+  [x] Keyed hash of addresses and ports plus a clock (RFC 6528)
+  [x] Seed the key from /dev/urandom
+  [x] Check acknowledgement numbers (RFC 5961 section 5)
+  [x] Tests, and update the README warning
+  [x] Done when: initial sequence numbers cannot be predicted from
       earlier connections
 
 Step 2: Default gateway

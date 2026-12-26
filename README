@@ -26,8 +26,13 @@ Limitations
     follows RFC 6298, but with a 200 ms floor.
   - At most 8 separate out-of-order ranges are kept per TCP connection,
     and there is no selective acknowledgement (SACK).
-  - Sequence numbers can be guessed.  Do not expose libresock to an
-    untrusted network.
+  - Sequence numbers are unpredictable to a remote attacker (RFC 6528),
+    but nothing protects against one who can read the traffic.  The
+    stack has not been audited: do not expose it to an untrusted
+    network.
+
+Programs using the library must call ls_tcp_set_secret with 16 random
+bytes before using TCP.
 
 Building
 --------
