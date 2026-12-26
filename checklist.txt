@@ -313,11 +313,11 @@ Step 2: Selective acknowledgement (RFC 2018)
   [x] Done when: the tests pass and echo survives simulated loss
 
 Step 3: Window scaling (RFC 7323)
-  [ ] Ring buffers for sending and receiving
-  [ ] Negotiate the window scale option
-  [ ] Compile-time buffer size, 64 KB by default
-  [ ] Unit tests
-  [ ] Done when: a large transfer over a slow path is faster
+  [x] Ring buffers for sending and receiving
+  [x] Negotiate the window scale option
+  [x] Compile-time buffer size, 64 KB by default
+  [x] Unit tests
+  [x] Done when: a large transfer over a slow path is faster
 
 Release 0.08
   [ ] All tests pass with gcc and clang

@@ -44,7 +44,9 @@ Limitations
     such destinations, and a larger one is probed for after 10 minutes
     (simplified RFC 4821), only while enough data is being sent.
   - Congestion control is RFC 5681 with NewReno and limited transmit.
-    There is no window scaling.  The retransmission timeout follows
+    Windows are scaled (RFC 7323), but there are no timestamps and so no
+    protection against wrapped sequence numbers (PAWS).  The
+    retransmission timeout follows
     RFC 6298, but with a 200 ms floor.
   - At most 8 separate out-of-order ranges are kept per TCP connection.
   - Selective acknowledgement blocks (RFC 2018) are sent only on
@@ -67,6 +69,16 @@ You need a C compiler, make and the Linux kernel headers.
   make fuzz     fuzz the input parsers (needs clang); FUZZ_TIME sets
                 the seconds for each target
   make clean    remove build output
+
+Each TCP connection has a 64 KiB send and receive buffer, and there are
+16 connections, so struct ls_netif takes about 2.1 MB: make it static or
+allocate it, rather than putting it on the stack.  To change the sizes
+(buffers from 1460 bytes to 1 MiB), run make clean and then, for example:
+
+  make CPPFLAGS="-Iinclude -DLS_TCP_WINDOW=8192 -DLS_TCP_SNDBUF=8192"
+
+LS_TCP_CONNS sets the number of connections.  Programs using the library
+must be compiled with the same settings.
 
 The code is formatted with clang-format, using the rules in
 .clang-format:

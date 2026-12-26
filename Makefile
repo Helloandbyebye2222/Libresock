@@ -41,8 +41,6 @@ TESTS    = tests/test_dump tests/test_arp tests/test_ip tests/test_udp tests/tes
 	  tests/test_dhcp_client tests/test_sack
 TESTOBJS = $(TESTS:=.o)
 
-tests/test_sack.o: CPPFLAGS += -Isrc
-
 $(TESTS): %: %.o $(LIB)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LIB)
 
@@ -68,11 +66,14 @@ FUZZ_CFLAGS = -std=gnu89 -Wall -Wextra -g -O1 \
 	      -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all
 # seconds for each target
 FUZZ_TIME   = 30
+# Two connections, to clear less for each input, and small buffers, so
+# that they wrap.
+FUZZ_DEFS   = -DLS_TCP_CONNS=2 -DLS_TCP_WINDOW=4096 -DLS_TCP_SNDBUF=4096
 FUZZERS     = fuzz/fuzz_ether fuzz/fuzz_dns fuzz/fuzz_dhcp
 LIBSRCS     = $(LIBOBJS:.o=.c)
 
 $(FUZZERS): %: %.c $(LIBSRCS) $(HEADERS)
-	$(FUZZ_CC) $(FUZZ_CFLAGS) $(CPPFLAGS) -Isrc -o $@ $< $(LIBSRCS)
+	$(FUZZ_CC) $(FUZZ_CFLAGS) $(FUZZ_DEFS) $(CPPFLAGS) -Isrc -o $@ $< $(LIBSRCS)
 
 fuzz: $(FUZZERS)
 	mkdir -p fuzz/corpus_ether fuzz/corpus_dns fuzz/corpus_dhcp

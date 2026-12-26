@@ -11,9 +11,15 @@
 #include <stdint.h>
 #include "libresock/time.h"
 
-#define LS_IP_P_TCP	  6
-#define LS_TCP_HDR_LEN	  20
-#define LS_TCP_CONNS	  16
+#define LS_IP_P_TCP    6
+#define LS_TCP_HDR_LEN 20
+/*
+ * The connection table and buffer sizes may be set at compile time, for
+ * the library and the programs using it alike.
+ */
+#ifndef LS_TCP_CONNS
+#define LS_TCP_CONNS 16
+#endif
 #define LS_TCP_LISTENERS  8
 #define LS_TCP_PMTUS	  16	 /* remembered paths */
 #define LS_TCP_PROBE_WAIT 600000 /* before trying a larger size again */
@@ -24,11 +30,35 @@
 #define LS_TCP_SECRET_LEN 16
 #define LS_TCP_EPHEMERAL  49152 /* first local port for connect */
 #define LS_TCP_MSS	  1460
-#define LS_TCP_WINDOW	  8192 /* receive buffer */
-#define LS_TCP_SNDBUF	  8192
-#define LS_TCP_OOO	  8 /* separate out-of-order ranges held */
-#define LS_TCP_SACKS	  8 /* ranges the peer reported holding */
-#define LS_TCP_RETRIES	  10
+#ifndef LS_TCP_WINDOW
+#define LS_TCP_WINDOW 65536 /* receive buffer */
+#endif
+#ifndef LS_TCP_SNDBUF
+#define LS_TCP_SNDBUF 65536
+#endif
+#if LS_TCP_WINDOW > 1048576 || LS_TCP_SNDBUF > 1048576
+#error "TCP buffers are limited to 1 MiB, the largest congestion window"
+#endif
+#if LS_TCP_WINDOW < 1460 || LS_TCP_SNDBUF < 1460
+#error "TCP buffers must hold a full segment"
+#endif
+/* Our window scale shift (RFC 7323): the smallest that fits 16 bits. */
+#if LS_TCP_WINDOW <= 65535
+#define LS_TCP_WSCALE 0
+#elif LS_TCP_WINDOW >> 1 <= 65535
+#define LS_TCP_WSCALE 1
+#elif LS_TCP_WINDOW >> 2 <= 65535
+#define LS_TCP_WSCALE 2
+#elif LS_TCP_WINDOW >> 3 <= 65535
+#define LS_TCP_WSCALE 3
+#elif LS_TCP_WINDOW >> 4 <= 65535
+#define LS_TCP_WSCALE 4
+#else
+#define LS_TCP_WSCALE 5
+#endif
+#define LS_TCP_OOO     16 /* separate out-of-order ranges held */
+#define LS_TCP_SACKS   16 /* ranges the peer reported holding */
+#define LS_TCP_RETRIES 10
 /* Retransmission timeout (RFC 6298), in milliseconds. */
 #define LS_TCP_INIT_RTO 1000
 #define LS_TCP_MIN_RTO	200 /* below the RFC's 1 s, as Linux does */
@@ -122,6 +152,9 @@ struct ls_tcp_conn {
 	unsigned int snd_wnd;	   /* the peer's window */
 	unsigned int max_wnd;	   /* the largest it has offered */
 	int fin_pending, fin_sent, dupacks;
+	/* Window scaling: the peer's shift applies only if wscale_ok. */
+	int wscale_ok;
+	unsigned int snd_shift;
 	/* Congestion control (RFC 5681), in bytes. */
 	unsigned int cwnd, ssthresh;
 	unsigned int syn_tx;	 /* times our SYN left */
@@ -137,7 +170,9 @@ struct ls_tcp_conn {
 	int sacked_count; /* what the peer holds, in order */
 	struct ls_tcp_range sacked[LS_TCP_SACKS];
 	uint32_t high_rxt; /* resent up to here in this recovery */
-	unsigned char sndbuf[LS_TCP_SNDBUF]; /* starts at snd_una */
+	/* Ring buffers.  snd_head holds snd_una, rcv_head the next to read. */
+	size_t snd_head, rcv_head;
+	unsigned char sndbuf[LS_TCP_SNDBUF];
 	unsigned char rcvbuf[LS_TCP_WINDOW];
 };
 

@@ -166,7 +166,7 @@ static uint32_t open_conn(void)
 	return next;
 }
 
-static const unsigned char bulk[LS_TCP_SNDBUF];
+static const unsigned char bulk[8192]; /* several segments */
 
 /* A connection (MSS 536) with a full send buffer. */
 static uint32_t open_full(void)
@@ -920,7 +920,8 @@ int main(void)
 		feed(9, 1011, n + 536, ACK, 0, 0, 12); /* partial ACK */
 		CHECK(sent_count == 1 && S_SEQ == n + 536);
 		CHECK(conn->snd_len == 464 && conn->snd_una == n + 536);
-		CHECK(memcmp(conn->sndbuf, big + 536, 464) == 0);
+		CHECK(memcmp(conn->sndbuf + conn->snd_head, big + 536, 464) ==
+		      0);
 
 		/* Still repairing the timeout: duplicates do not resend. */
 		sent_count = 0;
@@ -962,7 +963,7 @@ int main(void)
 		/* A full receive buffer shuts our window. */
 		reset();
 		n = open_conn();
-		for (i = 0; i < 90; i++)
+		for (i = 0; i < LS_TCP_WINDOW / 100 + 10; i++)
 			feed(9, 1001 + 100 * i, n, ACK, 100, 0, 0);
 		CHECK(conn->rcv_len == LS_TCP_WINDOW);
 		CHECK(sent[48] == 0 && sent[49] == 0);

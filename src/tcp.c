@@ -98,6 +98,26 @@ int ls_tcp_listen(struct ls_netif *nif, unsigned int port,
 	return 0;
 }
 
+void ls_tcp_ring_put(unsigned char *ring, size_t size, size_t head, size_t off,
+		     const unsigned char *src, size_t n)
+{
+	size_t at = (head + off) % size;
+	size_t first = n < size - at ? n : size - at;
+
+	memcpy(ring + at, src, first);
+	memcpy(ring, src + first, n - first);
+}
+
+void ls_tcp_ring_get(const unsigned char *ring, size_t size, size_t head,
+		     size_t off, unsigned char *dst, size_t n)
+{
+	size_t at = (head + off) % size;
+	size_t first = n < size - at ? n : size - at;
+
+	memcpy(dst, ring + at, first);
+	memcpy(dst + first, ring, n - first);
+}
+
 void ls_tcp_close(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
 	if (c->state == LS_TCP_SYN_SENT) {
@@ -135,7 +155,8 @@ size_t ls_tcp_send(struct ls_netif *nif, struct ls_tcp_conn *c,
 		c->timer = now; /* for a window probe */
 		c->retries = 0;
 	}
-	memcpy(c->sndbuf + c->snd_len, data, len);
+	ls_tcp_ring_put(c->sndbuf, LS_TCP_SNDBUF, c->snd_head, c->snd_len, data,
+			len);
 	c->snd_len += len;
 	ls_tcp_output(nif, c, now);
 	return len;
@@ -152,10 +173,9 @@ size_t ls_tcp_recv(struct ls_netif *nif, struct ls_tcp_conn *c,
 		len = c->rcv_len;
 	if (len == 0)
 		return 0;
-	memcpy(buf, c->rcvbuf, len);
+	ls_tcp_ring_get(c->rcvbuf, LS_TCP_WINDOW, c->rcv_head, 0, buf, len);
+	c->rcv_head = (c->rcv_head + len) % LS_TCP_WINDOW;
 	c->rcv_len -= len;
-	/* The whole buffer: out-of-order data lies beyond rcv_len. */
-	memmove(c->rcvbuf, c->rcvbuf + len, LS_TCP_WINDOW - len);
 	/* Tell the peer when a nearly shut window opens again. */
 	if (before < LS_TCP_MSS && before + len >= LS_TCP_MSS &&
 	    c->state != LS_TCP_CLOSE_WAIT)

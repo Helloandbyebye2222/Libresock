@@ -10,7 +10,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "tcp_internal.h"
+#include "../src/tcp_internal.h"
+#include "libresock/checksum.h"
 
 #define CHECK(x)                                                               \
 	do {                                                                   \
@@ -20,8 +21,8 @@
 		}                                                              \
 	} while (0)
 
-#define QUEUE 256
-#define TOTAL 200000
+#define QUEUE 1024
+#define TOTAL 1200000 /* more than the largest buffer */
 
 struct frame {
 	size_t len;
@@ -176,6 +177,84 @@ static void test_scoreboard(void)
 	CHECK(c->sacked_count == 0);
 }
 
+/*
+ * Connect with the window scale option of our SYN changed: left out if
+ * shift is negative.
+ */
+static void open_scaled(int shift)
+{
+	struct frame *f;
+	unsigned char *seg, mac[6], ip[4];
+
+	open_pair(1);
+	/* Start the listener over: ls_netif_init clears the old one. */
+	memcpy(mac, nif[1].mac, 6);
+	memcpy(ip, nif[1].ip, 4);
+	ls_netif_init(&nif[1], mac, ip, xmit, nif[1].ctx);
+	ls_tcp_set_secret(&nif[1], nif[0].tcp_secret);
+	ls_tcp_listen(&nif[1], 7, handler, NULL);
+	head[0] = head[1] = count[0] = count[1] = 0;
+	conn[1] = NULL;
+	conn[0] = ls_tcp_connect(&nif[0], nif[1].ip, 7, handler, NULL, 1);
+
+	/* MSS, then 1 1 4 2, then 1 3 3 shift. */
+	f = &wire[1][head[1]];
+	seg = f->data + 34;
+	CHECK(seg[12] == 0x80 && seg[29] == 3 && seg[31] == LS_TCP_WSCALE);
+	if (shift < 0)
+		memset(seg + 29, 1, 3);
+	else
+		seg[31] = (unsigned char)shift;
+	seg[16] = seg[17] = 0;
+	{
+		unsigned int sum = ls_checksum_pseudo(nif[0].ip, nif[1].ip,
+						      LS_IP_P_TCP, seg, 32);
+
+		seg[16] = (unsigned char)(sum >> 8);
+		seg[17] = (unsigned char)sum;
+	}
+	step(1, 0, 1);
+}
+
+static void test_scaling(void)
+{
+	open_pair(1);
+	CHECK(conn[0]->wscale_ok && conn[1]->wscale_ok);
+	CHECK(conn[0]->snd_shift == LS_TCP_WSCALE);
+	CHECK(conn[1]->snd_shift == LS_TCP_WSCALE);
+	/* The handshake's last ACK is scaled: the whole buffer. */
+	CHECK(conn[1]->snd_wnd == (LS_TCP_WINDOW >> LS_TCP_WSCALE)
+					  << LS_TCP_WSCALE);
+
+	/* Without the option neither side scales. */
+	open_scaled(-1);
+	flush(2);
+	CHECK(conn[1] != NULL && !conn[0]->wscale_ok && !conn[1]->wscale_ok);
+	CHECK(conn[0]->snd_wnd <= 0xffff && conn[1]->snd_wnd <= 0xffff);
+
+	/* Too large a shift counts as 14. */
+	open_scaled(20);
+	CHECK(nif[1].tcp[0].snd_shift == 14);
+}
+
+/* A full buffer in flight, every other segment of the first 30 lost. */
+static void test_many_holes(void)
+{
+	ls_time_t now = 2;
+	int i;
+
+	open_pair(1);
+	conn[0]->cwnd = LS_TCP_SNDBUF;
+	sent_len = ls_tcp_send(&nif[0], conn[0], data, LS_TCP_SNDBUF, now);
+	for (i = 0; count[1] > 0; i++)
+		step(1, i < 30 && i % 2 == 0, now);
+	for (; now < 60000 && got_len < sent_len; now += 10) {
+		flush(now);
+		ls_tcp_tick(&nif[0], now);
+	}
+	CHECK(got_len == sent_len && memcmp(got, data, got_len) == 0);
+}
+
 /* A transfer over a wire that loses some frames, both ways. */
 static void test_loss(int percent)
 {
@@ -209,6 +288,8 @@ int main(void)
 		data[i] = (unsigned char)(i * 7 + i / 251);
 	test_holes();
 	test_scoreboard();
+	test_scaling();
+	test_many_holes();
 	test_loss(5);
 	test_loss(15);
 	printf("%s\n", bad ? "SACK tests failed" : "SACK tests passed");

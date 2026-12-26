@@ -32,6 +32,14 @@
 #define LS_TCP_REC_SACK	   3
 #define MAX_SEG		   (LS_ETH_MTU - LS_IP_HDR_LEN)
 
+/*
+ * Copy into or out of a ring buffer, starting off bytes after head.
+ * head is below size, and off + n is at most size.
+ */
+void ls_tcp_ring_put(unsigned char *ring, size_t size, size_t head, size_t off,
+		     const unsigned char *src, size_t n);
+void ls_tcp_ring_get(const unsigned char *ring, size_t size, size_t head,
+		     size_t off, unsigned char *dst, size_t n);
 uint32_t ls_tcp_isn(const struct ls_netif *nif, unsigned int lport,
 		    const unsigned char *ip, unsigned int rport, ls_time_t now);
 void ls_tcp_destroy(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now);

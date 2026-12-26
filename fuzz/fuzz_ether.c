@@ -71,9 +71,9 @@ static void tcp_echo(struct ls_netif *n, struct ls_tcp_conn *c,
 /* A handshake segment from the peer. */
 static void peer_tcp(unsigned int flags, uint32_t seq, uint32_t ack)
 {
-	unsigned char f[58];
-	/* A SYN also carries SACK-permitted. */
-	size_t len = flags & 0x02 ? 24 : 20;
+	unsigned char f[62];
+	/* A SYN also carries SACK-permitted and a window scale. */
+	size_t len = flags & 0x02 ? 28 : 20;
 
 	memset(f, 0, sizeof(f));
 	memcpy(f, our_mac, 6);
@@ -93,11 +93,15 @@ static void peer_tcp(unsigned int flags, uint32_t seq, uint32_t ack)
 	f[46] = (unsigned char)((len / 4) << 4);
 	f[47] = (unsigned char)flags;
 	put16(f + 48, 8192);
-	if (len == 24) {
+	if (len == 28) {
 		f[54] = 4;
 		f[55] = 2;
 		f[56] = 1;
 		f[57] = 1;
+		f[58] = 1;
+		f[59] = 3;
+		f[60] = 3;
+		f[61] = 2;
 	}
 	put16(f + 50,
 	      ls_checksum_pseudo(peer_ip, our_ip, LS_IP_P_TCP, f + 34, len));

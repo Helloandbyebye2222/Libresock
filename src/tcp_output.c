@@ -50,19 +50,37 @@ void ls_tcp_send_rst(struct ls_netif *nif, const unsigned char *dst,
 		  now);
 }
 
-/* The MSS, and SACK-permitted if asked for.  Returns the length. */
-static size_t syn_options(unsigned char *p, int sack)
+/* The MSS, then SACK-permitted and window scale if asked for. */
+static size_t syn_options(unsigned char *p, int sack, int wscale)
 {
+	size_t n = 4;
+
 	p[0] = 2; /* MSS, 4 bytes */
 	p[1] = 4;
 	put16(p + 2, LS_TCP_MSS);
-	if (!sack)
-		return 4;
-	p[4] = 1; /* padding */
-	p[5] = 1;
-	p[6] = 4; /* SACK-permitted */
-	p[7] = 2;
-	return 8;
+	if (sack) {
+		p[n++] = 1; /* padding */
+		p[n++] = 1;
+		p[n++] = 4; /* SACK-permitted */
+		p[n++] = 2;
+	}
+	if (wscale) {
+		p[n++] = 1; /* padding */
+		p[n++] = 3; /* window scale */
+		p[n++] = 3;
+		p[n++] = LS_TCP_WSCALE;
+	}
+	return n;
+}
+
+/* The window field: scaled and rounded down, except on a SYN. */
+static size_t window_field(const struct ls_tcp_conn *c, unsigned int flags)
+{
+	size_t space = LS_TCP_WINDOW - c->rcv_len;
+
+	if (!(flags & SYN) && c->wscale_ok)
+		return space >> LS_TCP_WSCALE;
+	return space < 0xffff ? space : 0xffff;
 }
 
 /* Report what is held beyond a gap, the latest first (RFC 2018). */
@@ -92,11 +110,21 @@ static void segment(struct ls_netif *nif, const struct ls_tcp_conn *c,
 
 	/* Blocks only on empty segments, so data need not shrink. */
 	if (flags & SYN)
-		olen = syn_options(opts, c->sack_ok);
+		olen = syn_options(opts, c->sack_ok, c->wscale_ok);
 	else if (dlen == 0)
 		olen = sack_option(opts, c);
 	emit_data(nif, c->ip, c->local_port, c->port, seq, c->rcv_nxt, flags,
-		  LS_TCP_WINDOW - c->rcv_len, opts, olen, data, dlen, now);
+		  window_field(c, flags), opts, olen, data, dlen, now);
+}
+
+/* Send n bytes from the send buffer, which holds them from snd_una on. */
+static void buffered(struct ls_netif *nif, const struct ls_tcp_conn *c,
+		     uint32_t seq, size_t off, size_t n, ls_time_t now)
+{
+	unsigned char data[LS_TCP_MSS];
+
+	ls_tcp_ring_get(c->sndbuf, LS_TCP_SNDBUF, c->snd_head, off, data, n);
+	segment(nif, c, seq, ACK | PSH, data, n, now);
 }
 
 void ls_tcp_send_ack(struct ls_netif *nif, const struct ls_tcp_conn *c,
@@ -115,15 +143,15 @@ void ls_tcp_send_synack(struct ls_netif *nif, struct ls_tcp_conn *c,
 
 void ls_tcp_send_syn(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
-	unsigned char opts[8];
-	size_t olen = syn_options(opts, 1);
+	unsigned char opts[12];
+	size_t olen = syn_options(opts, 1, 1);
 
 	c->timer = now;
 	/*
 	 * If the SYN could not be sent or held for ARP: try again soon, and time the SYN that does leave.
 	 */
 	if (emit_data(nif, c->ip, c->local_port, c->port, c->snd_una, 0, SYN,
-		      LS_TCP_WINDOW, opts, olen, NULL, 0, now) != 0) {
+		      window_field(c, SYN), opts, olen, NULL, 0, now) != 0) {
 		c->rto = LS_TCP_MIN_RTO;
 		c->rtt_timing = 0;
 	} else {
@@ -179,7 +207,7 @@ static void resend(struct ls_netif *nif, struct ls_tcp_conn *c, uint32_t seq,
 {
 	c->rtt_timing = 0; /* Karn */
 	c->last_send = now;
-	segment(nif, c, seq, ACK | PSH, c->sndbuf + (seq - c->snd_una), n, now);
+	buffered(nif, c, seq, seq - c->snd_una, n, now);
 }
 
 /* RFC 6675: fill the holes, then send new data, while cwnd allows. */
@@ -205,8 +233,7 @@ static void sack_output(struct ls_netif *nif, struct ls_tcp_conn *c,
 			if (n > c->mss)
 				n = c->mss;
 			c->last_send = now;
-			segment(nif, c, c->snd_nxt, ACK | PSH, c->sndbuf + off,
-				n, now);
+			buffered(nif, c, c->snd_nxt, off, n, now);
 			c->snd_nxt += (uint32_t)n;
 		} else if (hole) {
 			n = h.end - h.start;
@@ -293,7 +320,7 @@ void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 		c->last_send = now;
 		if (off + n > c->cwnd)
 			c->limited += (unsigned int)n;
-		segment(nif, c, c->snd_nxt, ACK | PSH, c->sndbuf + off, n, now);
+		buffered(nif, c, c->snd_nxt, off, n, now);
 		c->snd_nxt += (uint32_t)n;
 		ls_tcp_rtt_begin(c, c->snd_nxt, now);
 	}
@@ -332,12 +359,12 @@ void ls_tcp_retransmit(struct ls_netif *nif, struct ls_tcp_conn *c,
 		if (c->sacked_count > 0 && n > c->sacked[0].start - c->snd_una)
 			n = c->sacked[0].start - c->snd_una;
 		c->last_send = now;
-		segment(nif, c, c->snd_una, ACK | PSH, c->sndbuf, n, now);
+		buffered(nif, c, c->snd_una, 0, n, now);
 	} else if (c->fin_sent) {
 		segment(nif, c, c->snd_una, FIN | ACK, NULL, 0, now);
 	} else if (c->snd_len > 0) {
 		/* The peer's window is shut: probe it with one byte. */
-		segment(nif, c, c->snd_nxt, ACK | PSH, c->sndbuf, 1, now);
+		buffered(nif, c, c->snd_nxt, 0, 1, now);
 		c->snd_nxt++;
 	}
 }

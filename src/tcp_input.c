@@ -106,6 +106,10 @@ static void syn_options(struct ls_tcp_conn *c, const unsigned char *seg,
 	c->peer_mss = mss < LS_TCP_MSS ? mss : LS_TCP_MSS;
 	o = find_option(seg, hlen, 4);
 	c->sack_ok = o != NULL && o[1] == 2;
+	o = find_option(seg, hlen, 3);
+	c->wscale_ok = o != NULL && o[1] == 3;
+	/* RFC 7323: a larger shift than 14 is taken as 14. */
+	c->snd_shift = c->wscale_ok ? (o[2] < 14 ? o[2] : 14) : 0;
 }
 
 /* Record the SACK blocks.  Returns 1 if any told us something new. */
@@ -306,7 +310,8 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 	if (!(flags & ACK))
 		return;
 
-	window = get16(seg + 14);
+	/* Not a SYN, so scaled. */
+	window = (size_t)get16(seg + 14) << c->snd_shift;
 	if (c->state == LS_TCP_SYN_RCVD) {
 		if (ack != c->snd_nxt) {
 			ls_tcp_send_rst(nif, src, dport, sport, ack, 0, RST,
@@ -338,7 +343,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			if (freed > c->snd_len)
 				freed = c->snd_len; /* the FIN */
 			c->snd_len -= freed;
-			memmove(c->sndbuf, c->sndbuf + freed, c->snd_len);
+			c->snd_head = (c->snd_head + freed) % LS_TCP_SNDBUF;
 			c->snd_una = ack;
 			ls_tcp_sack_trim(c);
 			c->timer = now;
@@ -416,8 +421,9 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			size_t n = dlen < space - off ? dlen : space - off;
 
 			if (n > 0) {
-				memcpy(c->rcvbuf + c->rcv_len + off, seg + hlen,
-				       n);
+				ls_tcp_ring_put(c->rcvbuf, LS_TCP_WINDOW,
+						c->rcv_head, c->rcv_len + off,
+						seg + hlen, n);
 				ooo_add(c, seq, seq + (uint32_t)n);
 			}
 		}
@@ -435,7 +441,8 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 		}
 		/* After ls_tcp_close nobody reads, so data is dropped. */
 		if (dlen > 0 && c->state == LS_TCP_ESTABLISHED) {
-			memcpy(c->rcvbuf + c->rcv_len, seg + hlen + skip, dlen);
+			ls_tcp_ring_put(c->rcvbuf, LS_TCP_WINDOW, c->rcv_head,
+					c->rcv_len, seg + hlen + skip, dlen);
 			c->rcv_len += dlen;
 			got_data = 1;
 		}
