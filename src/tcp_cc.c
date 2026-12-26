@@ -49,6 +49,17 @@ void ls_tcp_cc_timeout(struct ls_tcp_conn *c)
 	c->recover = c->snd_nxt;
 	c->dupacks = 0;
 	c->limited = 0;
+	/* The peer may discard what it reported (RFC 2018). */
+	c->sacked_count = 0;
+}
+
+void ls_tcp_cc_sack_enter(struct ls_tcp_conn *c)
+{
+	c->ssthresh = half_flight(c);
+	c->cwnd = c->ssthresh;
+	c->recovery = LS_TCP_REC_SACK;
+	c->recover = c->snd_nxt;
+	c->limited = 0;
 }
 
 /* snd_una advanced by acked bytes. */
@@ -63,6 +74,9 @@ int ls_tcp_cc_ack(struct ls_tcp_conn *c, unsigned int acked)
 		if (SEQ_GT(c->snd_una, c->recover))
 			c->recover = c->snd_una;
 	} else if (SEQ_LT(c->snd_una, c->recover)) {
+		/* With SACK the scoreboard decides what to send. */
+		if (c->recovery == LS_TCP_REC_SACK)
+			return 0;
 		again = 1; /* partial ACK: the next one is lost too */
 		if (c->recovery == LS_TCP_REC_FAST) {
 			/* Deflate by what left the network. */
@@ -71,7 +85,8 @@ int ls_tcp_cc_ack(struct ls_tcp_conn *c, unsigned int acked)
 				c->cwnd += c->mss;
 			return again;
 		}
-	} else if (c->recovery == LS_TCP_REC_FAST) {
+	} else if (c->recovery == LS_TCP_REC_FAST ||
+		   c->recovery == LS_TCP_REC_SACK) {
 		c->recovery = LS_TCP_REC_NONE;
 		c->cwnd = c->ssthresh;
 		return 0;

@@ -14,7 +14,7 @@ DAEMON   = libresockd
 LIBOBJS  = src/tap.o src/dump.o src/ether.o src/arp.o \
 	  src/checksum.o src/ip.o src/icmp.o src/udp.o src/tcp.o \
 	  src/tcp_input.o src/tcp_output.o \
-	  src/tcp_cc.o src/tcp_pmtu.o \
+	  src/tcp_cc.o src/tcp_pmtu.o src/tcp_sack.o \
 	  src/siphash.o src/dns.o \
 	  src/dns_resolver.o src/dhcp.o \
 	  src/dhcp_client.o
@@ -38,8 +38,10 @@ $(DAEMON): apps/libresockd.o $(LIB)
 TESTS    = tests/test_dump tests/test_arp tests/test_ip tests/test_udp tests/test_tcp \
 	  tests/test_siphash tests/test_dns \
 	  tests/test_resolver tests/test_dhcp \
-	  tests/test_dhcp_client
+	  tests/test_dhcp_client tests/test_sack
 TESTOBJS = $(TESTS:=.o)
+
+tests/test_sack.o: CPPFLAGS += -Isrc
 
 $(TESTS): %: %.o $(LIB)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LIB)
@@ -57,6 +59,7 @@ check: $(TESTS)
 	./tests/test_resolver
 	./tests/test_dhcp
 	./tests/test_dhcp_client
+	./tests/test_sack
 
 # libFuzzer targets, built from the sources so that all of it is
 # instrumented.

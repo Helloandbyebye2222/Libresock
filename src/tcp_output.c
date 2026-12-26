@@ -10,28 +10,27 @@
 #include "libresock/checksum.h"
 #include "tcp_internal.h"
 
-/* Send one segment.  A SYN carries our MSS option. */
+/* Send one segment, with olen bytes of options (a multiple of 4). */
 static int emit_data(struct ls_netif *nif, const unsigned char *dst,
 		     unsigned int sport, unsigned int dport, uint32_t seq,
 		     uint32_t ack, unsigned int flags, size_t window,
+		     const unsigned char *opts, size_t olen,
 		     const unsigned char *data, size_t dlen, ls_time_t now)
 {
 	unsigned char seg[LS_TCP_HDR_LEN + LS_TCP_MSS];
 	size_t len = LS_TCP_HDR_LEN;
 	unsigned int sum;
 
-	memset(seg, 0, LS_TCP_HDR_LEN + 4);
+	memset(seg, 0, LS_TCP_HDR_LEN);
 	put16(seg, sport);
 	put16(seg + 2, dport);
 	put32(seg + 4, seq);
 	put32(seg + 8, ack);
 	seg[13] = (unsigned char)flags;
 	put16(seg + 14, (unsigned int)window);
-	if (flags & SYN) {
-		seg[20] = 2; /* MSS option, 4 bytes */
-		seg[21] = 4;
-		put16(seg + 22, LS_TCP_MSS);
-		len += 4;
+	if (olen) {
+		memcpy(seg + len, opts, olen);
+		len += olen;
 	}
 	seg[12] = (unsigned char)((len / 4) << 4);
 	if (dlen) {
@@ -47,15 +46,57 @@ void ls_tcp_send_rst(struct ls_netif *nif, const unsigned char *dst,
 		     unsigned int sport, unsigned int dport, uint32_t seq,
 		     uint32_t ack, unsigned int flags, ls_time_t now)
 {
-	emit_data(nif, dst, sport, dport, seq, ack, flags, 0, NULL, 0, now);
+	emit_data(nif, dst, sport, dport, seq, ack, flags, 0, NULL, 0, NULL, 0,
+		  now);
+}
+
+/* The MSS, and SACK-permitted if asked for.  Returns the length. */
+static size_t syn_options(unsigned char *p, int sack)
+{
+	p[0] = 2; /* MSS, 4 bytes */
+	p[1] = 4;
+	put16(p + 2, LS_TCP_MSS);
+	if (!sack)
+		return 4;
+	p[4] = 1; /* padding */
+	p[5] = 1;
+	p[6] = 4; /* SACK-permitted */
+	p[7] = 2;
+	return 8;
+}
+
+/* Report what is held beyond a gap, the latest first (RFC 2018). */
+static size_t sack_option(unsigned char *p, const struct ls_tcp_conn *c)
+{
+	int i, n = c->ooo_count < 4 ? c->ooo_count : 4;
+
+	if (!c->sack_ok || n == 0)
+		return 0;
+	p[0] = 1;
+	p[1] = 1;
+	p[2] = 5;
+	p[3] = (unsigned char)(2 + 8 * n);
+	for (i = 0; i < n; i++) {
+		put32(p + 4 + 8 * i, c->ooo[i].start);
+		put32(p + 8 + 8 * i, c->ooo[i].end);
+	}
+	return 4 + 8 * (size_t)n;
 }
 
 static void segment(struct ls_netif *nif, const struct ls_tcp_conn *c,
 		    uint32_t seq, unsigned int flags, const unsigned char *data,
 		    size_t dlen, ls_time_t now)
 {
+	unsigned char opts[36];
+	size_t olen = 0;
+
+	/* Blocks only on empty segments, so data need not shrink. */
+	if (flags & SYN)
+		olen = syn_options(opts, c->sack_ok);
+	else if (dlen == 0)
+		olen = sack_option(opts, c);
 	emit_data(nif, c->ip, c->local_port, c->port, seq, c->rcv_nxt, flags,
-		  LS_TCP_WINDOW - c->rcv_len, data, dlen, now);
+		  LS_TCP_WINDOW - c->rcv_len, opts, olen, data, dlen, now);
 }
 
 void ls_tcp_send_ack(struct ls_netif *nif, const struct ls_tcp_conn *c,
@@ -74,12 +115,15 @@ void ls_tcp_send_synack(struct ls_netif *nif, struct ls_tcp_conn *c,
 
 void ls_tcp_send_syn(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
+	unsigned char opts[8];
+	size_t olen = syn_options(opts, 1);
+
 	c->timer = now;
 	/*
 	 * If the SYN could not be sent or held for ARP: try again soon, and time the SYN that does leave.
 	 */
 	if (emit_data(nif, c->ip, c->local_port, c->port, c->snd_una, 0, SYN,
-		      LS_TCP_WINDOW, NULL, 0, now) != 0) {
+		      LS_TCP_WINDOW, opts, olen, NULL, 0, now) != 0) {
 		c->rto = LS_TCP_MIN_RTO;
 		c->rtt_timing = 0;
 	} else {
@@ -129,6 +173,70 @@ void ls_tcp_rtt_end(struct ls_tcp_conn *c, ls_time_t now)
 	c->rto = rto;
 }
 
+/* Send n unacknowledged bytes again, starting at seq. */
+static void resend(struct ls_netif *nif, struct ls_tcp_conn *c, uint32_t seq,
+		   size_t n, ls_time_t now)
+{
+	c->rtt_timing = 0; /* Karn */
+	c->last_send = now;
+	segment(nif, c, seq, ACK | PSH, c->sndbuf + (seq - c->snd_una), n, now);
+}
+
+/* RFC 6675: fill the holes, then send new data, while cwnd allows. */
+static void sack_output(struct ls_netif *nif, struct ls_tcp_conn *c,
+			ls_time_t now)
+{
+	struct ls_tcp_range h;
+	uint32_t from;
+	size_t n, off;
+	int hole, lost;
+
+	while (ls_tcp_sack_pipe(c) + c->mss <= c->cwnd) {
+		from = SEQ_GT(c->high_rxt, c->snd_una) ? c->high_rxt
+						       : c->snd_una;
+		hole = ls_tcp_sack_hole(c, from, &h);
+		lost = hole && ls_tcp_sack_lost(c, h.start);
+		off = in_flight(c);
+		if (!lost && !c->fin_sent && off < c->snd_len &&
+		    off < c->snd_wnd) {
+			n = c->snd_len - off;
+			if (n > c->snd_wnd - off)
+				n = c->snd_wnd - off;
+			if (n > c->mss)
+				n = c->mss;
+			c->last_send = now;
+			segment(nif, c, c->snd_nxt, ACK | PSH, c->sndbuf + off,
+				n, now);
+			c->snd_nxt += (uint32_t)n;
+		} else if (hole) {
+			n = h.end - h.start;
+			if (n > c->mss)
+				n = c->mss;
+			resend(nif, c, h.start, n, now);
+			c->high_rxt = h.start + (uint32_t)n;
+		} else {
+			break;
+		}
+	}
+}
+
+void ls_tcp_sack_start(struct ls_netif *nif, struct ls_tcp_conn *c,
+		       ls_time_t now)
+{
+	size_t n = in_flight(c);
+
+	if (n > c->mss)
+		n = c->mss;
+	if (c->sacked_count > 0 && n > c->sacked[0].start - c->snd_una)
+		n = c->sacked[0].start - c->snd_una;
+	ls_tcp_cc_sack_enter(c);
+	c->high_rxt = c->snd_una + (uint32_t)n;
+	if (n > 0) {
+		c->timer = now;
+		resend(nif, c, c->snd_una, n, now);
+	}
+}
+
 /* Send as much new data, and then the FIN, as the peer allows. */
 void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
@@ -137,8 +245,13 @@ void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 	unsigned int probe;
 	int idle;
 
-	if (c->state == LS_TCP_SYN_SENT || c->state == LS_TCP_SYN_RCVD ||
-	    c->fin_sent)
+	if (c->state == LS_TCP_SYN_SENT || c->state == LS_TCP_SYN_RCVD)
+		return;
+	if (c->recovery == LS_TCP_REC_SACK) {
+		sack_output(nif, c, now);
+		return;
+	}
+	if (c->fin_sent)
 		return;
 	idle = c->snd_una == c->snd_nxt;
 	if (idle && c->snd_len > 0)
@@ -215,6 +328,9 @@ void ls_tcp_retransmit(struct ls_netif *nif, struct ls_tcp_conn *c,
 	flight = in_flight(c);
 	if (flight > 0) {
 		n = flight < c->mss ? flight : c->mss;
+		/* Stop where the peer's reported data begins. */
+		if (c->sacked_count > 0 && n > c->sacked[0].start - c->snd_una)
+			n = c->sacked[0].start - c->snd_una;
 		c->last_send = now;
 		segment(nif, c, c->snd_una, ACK | PSH, c->sndbuf, n, now);
 	} else if (c->fin_sent) {

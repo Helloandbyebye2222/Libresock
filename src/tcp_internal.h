@@ -29,6 +29,7 @@
 #define LS_TCP_REC_NONE	   0
 #define LS_TCP_REC_TIMEOUT 1
 #define LS_TCP_REC_FAST	   2
+#define LS_TCP_REC_SACK	   3
 #define MAX_SEG		   (LS_ETH_MTU - LS_IP_HDR_LEN)
 
 uint32_t ls_tcp_isn(const struct ls_netif *nif, unsigned int lport,
@@ -85,6 +86,27 @@ int ls_tcp_cc_ack(struct ls_tcp_conn *c, unsigned int acked);
 void ls_tcp_cc_timeout(struct ls_tcp_conn *c);
 /* Returns 1 if the oldest unacknowledged segment should be sent again. */
 int ls_tcp_cc_dupack(struct ls_tcp_conn *c);
+/* Start repairing a loss with what SACK told us. */
+void ls_tcp_cc_sack_enter(struct ls_tcp_conn *c);
+/*
+ * The scoreboard.  ls_tcp_sack_add returns 1 if [start, end) told us
+ * something new.  ls_tcp_sack_trim forgets what snd_una has passed.
+ */
+int ls_tcp_sack_add(struct ls_tcp_conn *c, uint32_t start, uint32_t end);
+void ls_tcp_sack_trim(struct ls_tcp_conn *c);
+/* Whether the unreported data at seq should be taken as lost. */
+int ls_tcp_sack_lost(const struct ls_tcp_conn *c, uint32_t seq);
+/* Data bytes thought to be in the network. */
+size_t ls_tcp_sack_pipe(const struct ls_tcp_conn *c);
+/*
+ * The next range at or above seq that the peer has not reported, below
+ * something it has.  Returns 0 if there is none.
+ */
+int ls_tcp_sack_hole(const struct ls_tcp_conn *c, uint32_t seq,
+		     struct ls_tcp_range *hole);
+/* Enter recovery and resend the first missing segment. */
+void ls_tcp_sack_start(struct ls_netif *nif, struct ls_tcp_conn *c,
+		       ls_time_t now);
 void ls_tcp_cc_idle(struct ls_tcp_conn *c, ls_time_t now);
 void ls_tcp_rtt_begin(struct ls_tcp_conn *c, uint32_t end, ls_time_t now);
 void ls_tcp_rtt_end(struct ls_tcp_conn *c, ls_time_t now);

@@ -27,6 +27,7 @@
 #define LS_TCP_WINDOW	  8192 /* receive buffer */
 #define LS_TCP_SNDBUF	  8192
 #define LS_TCP_OOO	  8 /* separate out-of-order ranges held */
+#define LS_TCP_SACKS	  8 /* ranges the peer reported holding */
 #define LS_TCP_RETRIES	  10
 /* Retransmission timeout (RFC 6298), in milliseconds. */
 #define LS_TCP_INIT_RTO 1000
@@ -130,7 +131,12 @@ struct ls_tcp_conn {
 	unsigned int limited;	 /* bytes sent by limited transmit */
 	size_t snd_len, rcv_len; /* bytes held in the buffers */
 	int ooo_count;
-	struct ls_tcp_range ooo[LS_TCP_OOO];
+	struct ls_tcp_range ooo[LS_TCP_OOO]; /* most recent first */
+	/* Selective acknowledgement (RFC 2018 and RFC 6675). */
+	int sack_ok;	  /* both SYNs permitted it */
+	int sacked_count; /* what the peer holds, in order */
+	struct ls_tcp_range sacked[LS_TCP_SACKS];
+	uint32_t high_rxt; /* resent up to here in this recovery */
 	unsigned char sndbuf[LS_TCP_SNDBUF]; /* starts at snd_una */
 	unsigned char rcvbuf[LS_TCP_WINDOW];
 };

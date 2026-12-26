@@ -71,14 +71,16 @@ static void tcp_echo(struct ls_netif *n, struct ls_tcp_conn *c,
 /* A handshake segment from the peer. */
 static void peer_tcp(unsigned int flags, uint32_t seq, uint32_t ack)
 {
-	unsigned char f[54];
+	unsigned char f[58];
+	/* A SYN also carries SACK-permitted. */
+	size_t len = flags & 0x02 ? 24 : 20;
 
 	memset(f, 0, sizeof(f));
 	memcpy(f, our_mac, 6);
 	memcpy(f + 6, peer_mac, 6);
 	put16(f + 12, LS_ETH_P_IP);
 	f[14] = 0x45;
-	put16(f + 16, 40);
+	put16(f + 16, (unsigned int)(20 + len));
 	f[22] = 64;
 	f[23] = LS_IP_P_TCP;
 	memcpy(f + 26, peer_ip, 4);
@@ -88,12 +90,18 @@ static void peer_tcp(unsigned int flags, uint32_t seq, uint32_t ack)
 	put16(f + 36, ECHO_PORT);
 	put32(f + 38, seq);
 	put32(f + 42, ack);
-	f[46] = 5 << 4;
+	f[46] = (unsigned char)((len / 4) << 4);
 	f[47] = (unsigned char)flags;
 	put16(f + 48, 8192);
+	if (len == 24) {
+		f[54] = 4;
+		f[55] = 2;
+		f[56] = 1;
+		f[57] = 1;
+	}
 	put16(f + 50,
-	      ls_checksum_pseudo(peer_ip, our_ip, LS_IP_P_TCP, f + 34, 20));
-	ls_ether_input(&nif, f, sizeof(f), 1);
+	      ls_checksum_pseudo(peer_ip, our_ip, LS_IP_P_TCP, f + 34, len));
+	ls_ether_input(&nif, f, 34 + len, 1);
 }
 
 /*
@@ -137,6 +145,18 @@ static void setup(int configured)
 	ls_tcp_connect(&nif, peer_ip, PEER_PORT, tcp_echo, NULL, 1);
 }
 
+/* Make the edges of a leading SACK option (1 1 5 len) relative. */
+static void shift_sack(unsigned char *seg, size_t slen, uint32_t base)
+{
+	size_t hlen = (size_t)(seg[12] >> 4) * 4, i;
+
+	if (hlen < 32 || hlen > slen || seg[20] != 1 || seg[21] != 1 ||
+	    seg[22] != 5)
+		return;
+	for (i = 24; i + 4 <= hlen; i += 4)
+		put32(seg + i, get32(seg + i) + base);
+}
+
 /* f holds len bytes of frame; repair what control asks for. */
 static void repair(unsigned char *f, size_t len, unsigned int control)
 {
@@ -174,6 +194,7 @@ static void repair(unsigned char *f, size_t len, unsigned int control)
 			put16(seg + 2, c->local_port);
 			put32(seg + 4, get32(seg + 4) + c->rcv_nxt);
 			put32(seg + 8, get32(seg + 8) + c->snd_una);
+			shift_sack(seg, slen, c->snd_una);
 		}
 		if (control & FIX_SUM) {
 			put16(seg + 16, 0);

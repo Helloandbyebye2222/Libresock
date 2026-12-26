@@ -304,13 +304,13 @@ Step 1: ARP pending queue
   [x] Unit tests
 
 Step 2: Selective acknowledgement (RFC 2018)
-  [ ] Parse TCP options with strict bounds checks and negotiate
+  [x] Parse TCP options with strict bounds checks and negotiate
       SACK-permitted on the SYN
-  [ ] Send SACK blocks for out-of-order data
-  [ ] Keep a sender scoreboard and resend only the holes (simplified
+  [x] Send SACK blocks for out-of-order data
+  [x] Keep a sender scoreboard and resend only the holes (simplified
       RFC 6675)
-  [ ] Unit tests and fuzz seeds
-  [ ] Done when: the tests pass and echo survives simulated loss
+  [x] Unit tests and fuzz seeds
+  [x] Done when: the tests pass and echo survives simulated loss
 
 Step 3: Window scaling (RFC 7323)
   [ ] Ring buffers for sending and receiving

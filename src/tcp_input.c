@@ -10,16 +10,24 @@
 #include "libresock/checksum.h"
 #include "tcp_internal.h"
 
+static void ooo_remove(struct ls_tcp_conn *c, int i)
+{
+	c->ooo_count--;
+	memmove(&c->ooo[i], &c->ooo[i + 1],
+		(size_t)(c->ooo_count - i) * sizeof(c->ooo[0]));
+}
+
 /*
  * Note that [start, end) is held beyond a gap, joining ranges that touch.
- * If the table is full the data is forgotten, and will be sent again.
+ * The newest goes first, for SACK.  If the table is full the data is
+ * forgotten, and will be sent again.
  */
 static void ooo_add(struct ls_tcp_conn *c, uint32_t start, uint32_t end)
 {
 	int i = 0;
 
 	while (i < c->ooo_count) {
-		struct ls_tcp_range *r = &c->ooo[i];
+		const struct ls_tcp_range *r = &c->ooo[i];
 
 		if (SEQ_GT(start, r->end) || SEQ_LT(end, r->start)) {
 			i++;
@@ -29,12 +37,14 @@ static void ooo_add(struct ls_tcp_conn *c, uint32_t start, uint32_t end)
 			start = r->start;
 		if (SEQ_GT(r->end, end))
 			end = r->end;
-		*r = c->ooo[--c->ooo_count];
+		ooo_remove(c, i);
 		i = 0; /* the range grew: look again */
 	}
 	if (c->ooo_count < LS_TCP_OOO) {
-		c->ooo[c->ooo_count].start = start;
-		c->ooo[c->ooo_count].end = end;
+		memmove(&c->ooo[1], &c->ooo[0],
+			(size_t)c->ooo_count * sizeof(c->ooo[0]));
+		c->ooo[0].start = start;
+		c->ooo[0].end = end;
 		c->ooo_count++;
 	}
 }
@@ -45,7 +55,7 @@ static void ooo_merge(struct ls_tcp_conn *c)
 	int i = 0;
 
 	while (i < c->ooo_count) {
-		struct ls_tcp_range *r = &c->ooo[i];
+		const struct ls_tcp_range *r = &c->ooo[i];
 
 		if (SEQ_GT(r->start, c->rcv_nxt)) {
 			i++;
@@ -56,12 +66,17 @@ static void ooo_merge(struct ls_tcp_conn *c)
 			c->rcv_len += (size_t)(r->end - c->rcv_nxt);
 			c->rcv_nxt = r->end;
 		}
-		*r = c->ooo[--c->ooo_count];
+		ooo_remove(c, i);
 		i = 0;
 	}
 }
 
-static unsigned int parse_mss(const unsigned char *seg, size_t hlen)
+/*
+ * The option of this kind, or NULL.  Its length byte is checked against
+ * the header.
+ */
+static const unsigned char *find_option(const unsigned char *seg, size_t hlen,
+					unsigned int kind)
 {
 	size_t i = LS_TCP_HDR_LEN;
 
@@ -72,16 +87,48 @@ static unsigned int parse_mss(const unsigned char *seg, size_t hlen)
 		}
 		if (i + 1 >= hlen || seg[i + 1] < 2 || i + seg[i + 1] > hlen)
 			break;
-		if (seg[i] == 2 && seg[i + 1] == 4) {
-			unsigned int mss = get16(seg + i + 2);
-
-			if (mss == 0)
-				break;
-			return mss < LS_TCP_MSS ? mss : LS_TCP_MSS;
-		}
+		if (seg[i] == kind)
+			return seg + i;
 		i += seg[i + 1];
 	}
-	return DEFAULT_MSS;
+	return NULL;
+}
+
+/* Take the options of a SYN. */
+static void syn_options(struct ls_tcp_conn *c, const unsigned char *seg,
+			size_t hlen)
+{
+	const unsigned char *o = find_option(seg, hlen, 2);
+	unsigned int mss = o != NULL && o[1] == 4 ? get16(o + 2) : 0;
+
+	if (mss == 0)
+		mss = DEFAULT_MSS;
+	c->peer_mss = mss < LS_TCP_MSS ? mss : LS_TCP_MSS;
+	o = find_option(seg, hlen, 4);
+	c->sack_ok = o != NULL && o[1] == 2;
+}
+
+/* Record the SACK blocks.  Returns 1 if any told us something new. */
+static int sack_input(struct ls_tcp_conn *c, const unsigned char *seg,
+		      size_t hlen)
+{
+	const unsigned char *o = find_option(seg, hlen, 5);
+	uint32_t start, end, top;
+	unsigned int i;
+	int news = 0;
+
+	if (!c->sack_ok || o == NULL || o[1] < 10 || (o[1] - 2) % 8 != 0)
+		return 0;
+	top = c->snd_nxt - (c->fin_sent ? 1u : 0u);
+	for (i = 2; i < o[1]; i += 8) {
+		start = get32(o + i);
+		end = get32(o + i + 4);
+		/* Only data that is in flight. */
+		if (SEQ_GT(start, c->snd_una) && SEQ_GT(end, start) &&
+		    !SEQ_GT(end, top))
+			news |= ls_tcp_sack_add(c, start, end);
+	}
+	return news;
 }
 
 /* The answer to our SYN. */
@@ -111,7 +158,7 @@ static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
 
 	c->state = LS_TCP_ESTABLISHED;
 	c->rcv_nxt = seq + 1; /* data on a SYN is sent again */
-	c->peer_mss = parse_mss(seg, hlen);
+	syn_options(c, seg, hlen);
 	ls_tcp_pmtu_start(nif, c, now);
 	c->snd_una = ack;
 	c->snd_wnd = get16(seg + 14);
@@ -164,7 +211,7 @@ static void unknown(struct ls_netif *nif, const unsigned char *src,
 	c->rcv_nxt = seq + 1;
 	c->snd_una = ls_tcp_isn(nif, dport, src, sport, now);
 	c->snd_nxt = c->snd_una + 1;
-	c->peer_mss = parse_mss(seg, hlen);
+	syn_options(c, seg, hlen);
 	ls_tcp_pmtu_start(nif, c, now);
 	c->rto = LS_TCP_INIT_RTO;
 	ls_tcp_rtt_begin(c, c->snd_nxt, now);
@@ -181,6 +228,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 	uint32_t seq, ack, end, edge;
 	size_t hlen, dlen;
 	int i, fin, need_ack = 0, peer_closed = 0, got_data = 0;
+	int news, dup;
 	size_t window, space, freed = 0;
 
 	if (len < LS_TCP_HDR_LEN || len > MAX_SEG)
@@ -292,6 +340,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			c->snd_len -= freed;
 			memmove(c->sndbuf, c->sndbuf + freed, c->snd_len);
 			c->snd_una = ack;
+			ls_tcp_sack_trim(c);
 			c->timer = now;
 			c->retries = 0;
 			c->dupacks = 0;
@@ -302,8 +351,13 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			ls_tcp_bh_ack(nif, c, now);
 			if (ls_tcp_cc_ack(c, (unsigned int)freed))
 				ls_tcp_retransmit(nif, c, now);
-		} else if (ack == c->snd_una && dlen == 0 && !fin &&
-			   window == c->snd_wnd && c->snd_una != c->snd_nxt) {
+		}
+		news = ack == c->snd_una && sack_input(c, seg, hlen);
+		/* With SACK, a duplicate is one that reports more. */
+		dup = c->sack_ok ? news
+				 : dlen == 0 && !fin && window == c->snd_wnd;
+		if (freed == 0 && ack == c->snd_una && dup &&
+		    c->snd_una != c->snd_nxt) {
 			if (window == 0) {
 				/* Not a sign of loss. */
 			} else if (c->probe_size != 0 &&
@@ -311,11 +365,22 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 				/* The probe is the segment missing. */
 				if (++c->dupacks == 3)
 					ls_tcp_probe_lost(nif, c, now);
+			} else if (c->sack_ok) {
+				c->dupacks++;
 			} else if (ls_tcp_cc_dupack(c)) {
 				/* Something older was lost. */
 				ls_tcp_probe_cancel(c, now);
 				ls_tcp_retransmit(nif, c, now);
 			}
+		}
+		/* Three duplicates, or enough reported beyond a gap. */
+		if (c->sack_ok && c->recovery == LS_TCP_REC_NONE &&
+		    !SEQ_LT(c->snd_una, c->recover) &&
+		    c->snd_una != c->snd_nxt &&
+		    !(c->probe_size != 0 && c->snd_una == c->probe_seq) &&
+		    (c->dupacks >= 3 || ls_tcp_sack_lost(c, c->snd_una))) {
+			ls_tcp_probe_cancel(c, now);
+			ls_tcp_sack_start(nif, c, now);
 		}
 		if (!SEQ_LT(ack, c->snd_una) &&
 		    (SEQ_LT(c->snd_wl1, seq) ||
