@@ -1,4 +1,4 @@
-libresock 0.06
+libresock 0.07
 ==============
 
 A free TCP/IP stack that runs in Linux userspace over a TAP device.
@@ -6,7 +6,8 @@ Written in GNU C89.  Author: Alexander.
 
 Status
 ------
-Version 0.06.  libresockd answers on 10.0.0.2:
+Version 0.07.  libresockd answers on 10.0.0.2, or with -D on the address
+it gets by DHCP:
 
   ARP, ping
   UDP port 7    echo
@@ -20,13 +21,20 @@ in include/libresock and the daemon in apps/.
 There is also a small DNS resolver, ls_dns_init/ls_dns_resolve/
 ls_dns_tick.  It looks up A records, retries, and caches answers.
 
+The DHCP client, ls_dhcp_start/ls_dhcp_tick, gets an address, netmask
+and gateway, checks by ARP that the address is free, and renews the
+lease.  If the address is lost or changes, all TCP connections are
+closed.
+
 Limitations
 -----------
-  - No IP fragmentation, IPv6 or DHCP.  Routing is one netmask and one
+  - No IP fragmentation or IPv6.  Routing is one netmask and one
     default gateway.
   - DNS is A records over UDP only, from one server.  A truncated reply
     is an error, pending lookups cannot be cancelled, and failed lookups
     are not cached.
+  - DHCP takes the first offer, uses one router and one DNS server, and
+    never sends RELEASE.
   - TCP does not support simultaneous open.
   - Path MTU discovery (RFC 1191) is for TCP only and relies on ICMP:
     if a firewall drops those messages, two timeouts in a row make TCP
@@ -134,6 +142,22 @@ To send a lot of data to the -c peer and then close, add -s BYTES.
 After the path MTU has been lowered, -p SECONDS sets how long to wait
 before probing for a larger one (default 600).  RFC 1191 advises at
 least 300; use less only for testing.
+
+Using DHCP
+----------
+With -D the daemon configures itself (not together with -m or -g).  A
+DNS server from the lease is used unless -d names one.  To try it, run a
+DHCP server on the host, for example:
+
+  sudo dnsmasq --no-daemon --conf-file=/dev/null --port=0 \
+       --interface=tap0 --bind-interfaces \
+       --dhcp-range=10.0.0.100,10.0.0.150,255.255.255.0,1h
+
+and in another terminal:
+
+  ./libresockd -D tap0
+
+It prints the address it was given.
 
 To simulate a bad network, drop 5 percent of all frames:
 

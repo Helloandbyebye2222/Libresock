@@ -280,11 +280,11 @@ Step 5: libresockd
       and answers on that address
 
 Release 0.07
-  [ ] All tests pass with gcc and clang
-  [ ] Run the tests under AddressSanitizer
-  [ ] make format-check passes
-  [ ] Update README, including black hole detection
-  [ ] Tag version 0.07
+  [x] All tests pass with gcc and clang
+  [x] Run the tests under AddressSanitizer
+  [x] make format-check passes
+  [x] Update README, including black hole detection
+  [x] Tag version 0.07
 
 Not in 0.07
   IPv6, IP fragmentation, window scaling, SACK, ARP pending queue,
