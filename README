@@ -46,10 +46,10 @@ Limitations
   - Congestion control is RFC 5681 with NewReno and limited transmit.
     There is no window scaling.  The retransmission timeout follows
     RFC 6298, but with a 200 ms floor.
-  - At most 8 separate out-of-order ranges are kept per TCP connection,
-    Selective acknowledgement
-    (RFC 2018, recovery simplified from RFC 6675) sends blocks only on
-    segments without data, and there is no D-SACK.
+  - At most 8 separate out-of-order ranges are kept per TCP connection.
+  - Selective acknowledgement blocks (RFC 2018) are sent only on
+    segments without data.  Recovery is simplified from RFC 6675, and
+    there is no D-SACK.
   - Sequence numbers are unpredictable to a remote attacker (RFC 6528),
     but nothing protects against one who can read the traffic.  The
     stack has not been audited: do not expose it to an untrusted
