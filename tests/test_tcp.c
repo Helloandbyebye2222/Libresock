@@ -24,7 +24,7 @@ static unsigned char sent[1600];
 static int sent_count, accepts, peer_closes, closes, bad;
 static int auto_close;
 static unsigned int window = 8192;
-static int datas;
+static int datas, connects, last_error;
 static struct ls_tcp_conn *conn;
 
 static const unsigned char our_ip[4] = { 10, 0, 0, 2 };
@@ -45,6 +45,8 @@ static void handler(struct ls_netif *n, struct ls_tcp_conn *c,
 	if (e == LS_TCP_ACCEPT) {
 		accepts++;
 		conn = c;
+	} else if (e == LS_TCP_CONNECTED) {
+		connects++;
 	} else if (e == LS_TCP_PEER_CLOSED) {
 		peer_closes++;
 		if (auto_close)
@@ -53,6 +55,7 @@ static void handler(struct ls_netif *n, struct ls_tcp_conn *c,
 		datas++;
 	} else if (e == LS_TCP_CLOSED) {
 		closes++;
+		last_error = c->error;
 	}
 }
 
@@ -61,6 +64,8 @@ static uint32_t get32(const unsigned char *p)
 	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
 	       ((uint32_t)p[2] << 8) | p[3];
 }
+
+#define S_SPORT ((unsigned int)(sent[34] << 8 | sent[35]))
 
 /* Fields of the last segment the stack sent. */
 #define S_FLAGS sent[47]
@@ -120,7 +125,7 @@ static void reset(uint32_t isn)
 	sent_count = accepts = peer_closes = closes = auto_close = 0;
 	conn = NULL;
 	window = 8192;
-	datas = 0;
+	datas = connects = last_error = 0;
 }
 
 /* Complete a handshake; returns our next sequence number. */
@@ -252,6 +257,73 @@ int main(void)
 		CHECK(conn->rto == 2560);
 		feed(9, 1001, n + 20, ACK, 0, 0, 3300);
 		CHECK(conn->srtt == 360 && conn->rto == 2560);
+	}
+
+	/* Active open. */
+	{
+		static const unsigned char bcast_ip[4] = { 224, 0, 0, 1 };
+		static const unsigned char absent[4] = { 10, 0, 0, 9 };
+		struct ls_tcp_conn *c;
+		unsigned int p;
+
+		reset(1);
+		CHECK(ls_tcp_connect(&nif, our_ip, 4000, handler, NULL, 0) == NULL);
+		CHECK(ls_tcp_connect(&nif, bcast_ip, 80, handler, NULL, 0) == NULL);
+		CHECK(ls_tcp_connect(&nif, peer_ip, 0, handler, NULL, 0) == NULL);
+		c = ls_tcp_connect(&nif, peer_ip, 4000, handler, NULL, 0);
+		CHECK(c != NULL && c->state == LS_TCP_SYN_SENT);
+		p = S_SPORT;
+		n = S_SEQ + 1;
+		CHECK(p >= LS_TCP_EPHEMERAL && S_FLAGS == SYN && sent[54] == 2);
+		/* A wrong ACK is reset, a RST without ACK ignored. */
+		feed(p, 7000, n + 9, SYN | ACK, 0, 0, 5);
+		CHECK(S_FLAGS == RST && c->state == LS_TCP_SYN_SENT);
+		feed(p, 7000, 0, RST, 0, 0, 5);
+		CHECK(c->state == LS_TCP_SYN_SENT && closes == 0);
+		feed(p, 7000, n, SYN | ACK, 0, 0, 30);
+		CHECK(connects == 1 && c->state == LS_TCP_ESTABLISHED);
+		CHECK(S_FLAGS == ACK && S_ACK == 7001 && c->srtt == 30);
+		/* The SYN-ACK again: just acknowledge it. */
+		feed(p, 7000, n, SYN | ACK, 0, 0, 40);
+		CHECK(connects == 1 && S_FLAGS == ACK);
+
+		/* Refused. */
+		reset(1);
+		c = ls_tcp_connect(&nif, peer_ip, 4000, handler, NULL, 0);
+		feed(S_SPORT, 0, S_SEQ + 1, RST | ACK, 0, 0, 1);
+		CHECK(c->state == LS_TCP_FREE && closes == 1);
+		CHECK(last_error == LS_TCP_REFUSED && connects == 0);
+
+		/* No answer. */
+		reset(1);
+		c = ls_tcp_connect(&nif, peer_ip, 4000, handler, NULL, 0);
+		sent_count = 0;
+		for (i = 1; i < 2000; i++)
+			ls_tcp_tick(&nif, i * 100);
+		CHECK(sent_count == LS_TCP_RETRIES && closes == 1);
+		CHECK(last_error == LS_TCP_TIMED_OUT);
+
+		/* Unknown MAC address: ARP first, then retry quickly. */
+		reset(1);
+		c = ls_tcp_connect(&nif, absent, 80, handler, NULL, 0);
+		CHECK(sent[13] == 6 && c->rto == LS_TCP_MIN_RTO);
+
+		/* Giving up before the answer. */
+		ls_tcp_close(&nif, c, 0);
+		CHECK(c->state == LS_TCP_FREE && closes == 1);
+
+		/* Ports are not reused at once, and the table fills. */
+		reset(1);
+		c = ls_tcp_connect(&nif, peer_ip, 4000, handler, NULL, 0);
+		p = c->local_port;
+		ls_tcp_close(&nif, c, 0);
+		c = ls_tcp_connect(&nif, peer_ip, 4000, handler, NULL, 0);
+		CHECK(c->local_port != p);
+		for (i = 1; i < LS_TCP_CONNS; i++)
+			CHECK(ls_tcp_connect(&nif, peer_ip, 4000, handler,
+					     NULL, 0) != NULL);
+		CHECK(ls_tcp_connect(&nif, peer_ip, 4000, handler, NULL, 0) ==
+		      NULL);
 	}
 
 	/* Receive, then read. */

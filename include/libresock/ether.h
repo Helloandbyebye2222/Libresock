@@ -34,6 +34,7 @@ struct ls_netif {
 	struct ls_tcp_listener tcp_listen[LS_TCP_LISTENERS];
 	struct ls_tcp_conn tcp[LS_TCP_CONNS];
 	uint32_t tcp_isn;	/* seed this randomly */
+	unsigned int tcp_port;	/* last ephemeral port; 0 before the first */
 	ls_time_t icmp_sec;	/* rate limit for ICMP errors */
 	int icmp_count;
 	unsigned int ip_id;	/* next IPv4 identification */

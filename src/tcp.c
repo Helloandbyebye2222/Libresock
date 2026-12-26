@@ -1,5 +1,5 @@
 /*
- * libresock - TCP (RFC 9293), passive open
+ * libresock - TCP (RFC 9293)
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (C) 2026 Alexander
@@ -54,7 +54,7 @@ static unsigned int tcp_checksum(const unsigned char *src,
 }
 
 /* Send one segment.  A SYN carries our MSS option. */
-static void emit_data(struct ls_netif *nif, const unsigned char *dst,
+static int emit_data(struct ls_netif *nif, const unsigned char *dst,
 		      unsigned int sport, unsigned int dport,
 		      uint32_t seq, uint32_t ack, unsigned int flags,
 		      size_t window, const unsigned char *data, size_t dlen,
@@ -89,7 +89,7 @@ static void emit_data(struct ls_netif *nif, const unsigned char *dst,
 	sum = tcp_checksum(nif->ip, dst, seg, len);
 	seg[16] = (unsigned char)(sum >> 8);
 	seg[17] = (unsigned char)(sum & 0xff);
-	ls_ip_output(nif, dst, LS_IP_P_TCP, seg, len, now);
+	return ls_ip_output(nif, dst, LS_IP_P_TCP, seg, len, now);
 }
 
 static void send_rst(struct ls_netif *nif, const unsigned char *dst,
@@ -119,6 +119,21 @@ static void send_synack(struct ls_netif *nif, struct ls_tcp_conn *c,
 {
 	c->timer = now;
 	segment(nif, c, c->snd_una, SYN | ACK, NULL, 0, now);
+}
+
+static void send_syn(struct ls_netif *nif, struct ls_tcp_conn *c,
+		     ls_time_t now)
+{
+	c->timer = now;
+	/*
+	 * If the peer's MAC address is still unknown, only an ARP request
+	 * went out: try again soon, and time the SYN that does leave.
+	 */
+	if (emit_data(nif, c->ip, c->local_port, c->port, c->snd_una, 0, SYN,
+		      LS_TCP_WINDOW, NULL, 0, now) != 0) {
+		c->rto = LS_TCP_MIN_RTO;
+		c->rtt_timing = 0;
+	}
 }
 
 /* Data bytes sent but not yet acknowledged. */
@@ -169,7 +184,8 @@ static void output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 	size_t off, n;
 	int idle;
 
-	if (c->state == LS_TCP_SYN_RCVD || c->fin_sent)
+	if (c->state == LS_TCP_SYN_SENT || c->state == LS_TCP_SYN_RCVD ||
+	    c->fin_sent)
 		return;
 	idle = c->snd_una == c->snd_nxt;
 	for (;;) {
@@ -205,6 +221,10 @@ static void retransmit(struct ls_netif *nif, struct ls_tcp_conn *c,
 
 	c->timer = now;
 	c->rtt_timing = 0;	/* Karn: an answer would be ambiguous */
+	if (c->state == LS_TCP_SYN_SENT) {
+		send_syn(nif, c, now);
+		return;
+	}
 	if (c->state == LS_TCP_SYN_RCVD) {
 		send_synack(nif, c, now);
 		return;
@@ -284,6 +304,10 @@ int ls_tcp_listen(struct ls_netif *nif, unsigned int port,
 
 void ls_tcp_close(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
+	if (c->state == LS_TCP_SYN_SENT) {
+		destroy(nif, c, now);
+		return;
+	}
 	if (c->state == LS_TCP_ESTABLISHED)
 		c->state = LS_TCP_FIN_WAIT_1;
 	else if (c->state == LS_TCP_CLOSE_WAIT)
@@ -383,6 +407,107 @@ static unsigned int parse_mss(const unsigned char *seg, size_t hlen)
 	return 536;		/* the default when no option is given */
 }
 
+static int port_in_use(struct ls_netif *nif, unsigned int port)
+{
+	int i;
+
+	if (listener(nif, port))
+		return 1;
+	for (i = 0; i < LS_TCP_CONNS; i++)
+		if (nif->tcp[i].state != LS_TCP_FREE &&
+		    nif->tcp[i].local_port == port)
+			return 1;
+	return 0;
+}
+
+/* Go round the ephemeral range, starting at a random point. */
+static unsigned int ephemeral_port(struct ls_netif *nif)
+{
+	unsigned int range = 0x10000 - LS_TCP_EPHEMERAL;
+
+	if (nif->tcp_port == 0)
+		nif->tcp_port = LS_TCP_EPHEMERAL + nif->tcp_isn % range;
+	do {
+		if (++nif->tcp_port > 0xffff)
+			nif->tcp_port = LS_TCP_EPHEMERAL;
+	} while (port_in_use(nif, nif->tcp_port));
+	return nif->tcp_port;
+}
+
+struct ls_tcp_conn *ls_tcp_connect(struct ls_netif *nif,
+				   const unsigned char *ip, unsigned int port,
+				   ls_tcp_handler handler, void *ctx,
+				   ls_time_t now)
+{
+	struct ls_tcp_conn *c;
+	unsigned int lport;
+
+	if (port == 0 || port > 0xffff || handler == NULL || ip[0] == 0 ||
+	    ip[0] == 127 || ip[0] >= 224 || memcmp(ip, nif->ip, 4) == 0)
+		return NULL;
+	c = new_conn(nif);
+	if (c == NULL)
+		return NULL;
+	/* Chosen first, so a reused TIME-WAIT slot keeps its port busy. */
+	lport = ephemeral_port(nif);
+
+	memset(c, 0, sizeof(*c));
+	c->state = LS_TCP_SYN_SENT;
+	memcpy(c->ip, ip, 4);
+	c->port = port;
+	c->local_port = lport;
+	nif->tcp_isn += 64000 + (uint32_t)now;
+	c->snd_una = nif->tcp_isn;
+	c->snd_nxt = c->snd_una + 1;
+	c->mss = 536;
+	c->rto = LS_TCP_INIT_RTO;
+	c->handler = handler;
+	c->ctx = ctx;
+	rtt_begin(c, c->snd_nxt, now);
+	send_syn(nif, c, now);
+	return c;
+}
+
+/* The answer to our SYN. */
+static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
+			   const unsigned char *seg, size_t hlen,
+			   ls_time_t now)
+{
+	unsigned int flags = seg[13];
+	uint32_t seq = get32(seg + 4);
+	uint32_t ack = get32(seg + 8);
+
+	if ((flags & ACK) && ack != c->snd_nxt) {
+		if (!(flags & RST))
+			send_rst(nif, c->ip, c->local_port, c->port, ack, 0,
+				 RST, now);
+		return;
+	}
+	if (flags & RST) {
+		if (flags & ACK) {
+			c->error = LS_TCP_REFUSED;
+			destroy(nif, c, now);
+		}
+		return;
+	}
+	/* Simultaneous open (a SYN without ACK) is not supported. */
+	if ((flags & (SYN | ACK)) != (SYN | ACK))
+		return;
+
+	c->state = LS_TCP_ESTABLISHED;
+	c->rcv_nxt = seq + 1;	/* data on a SYN is sent again */
+	c->mss = parse_mss(seg, hlen);
+	c->snd_una = ack;
+	c->snd_wnd = ((unsigned int)seg[14] << 8) | seg[15];
+	c->snd_wl1 = seq;
+	c->snd_wl2 = ack;
+	c->retries = 0;
+	rtt_end(c, now);
+	send_ack(nif, c, now);
+	c->handler(nif, c, LS_TCP_CONNECTED, now, c->ctx);
+	output(nif, c, now);
+}
+
 /* A segment that belongs to no connection. */
 static void unknown(struct ls_netif *nif, const unsigned char *src,
 		    const unsigned char *seg, size_t hlen, size_t dlen,
@@ -468,6 +593,11 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 		return;
 	}
 
+	if (c->state == LS_TCP_SYN_SENT) {
+		syn_sent_input(nif, c, seg, hlen, now);
+		return;
+	}
+
 	/* Our SYN-ACK was lost and the peer repeated its SYN. */
 	if (c->state == LS_TCP_SYN_RCVD && (flags & (SYN | ACK | RST)) == SYN &&
 	    seq + 1 == c->rcv_nxt) {
@@ -494,10 +624,12 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 
 	/* RFC 5961: only an exact RST or a fresh ACK is trusted. */
 	if (flags & RST) {
-		if (seq == c->rcv_nxt)
+		if (seq == c->rcv_nxt) {
+			c->error = LS_TCP_RESET;
 			destroy(nif, c, now);
-		else
+		} else {
 			send_ack(nif, c, now);
+		}
 		return;
 	}
 	if (flags & SYN) {
@@ -637,6 +769,7 @@ void ls_tcp_tick(struct ls_netif *nif, ls_time_t now)
 		if (now - c->timer < c->rto)
 			continue;
 		if (c->retries >= LS_TCP_RETRIES) {
+			c->error = LS_TCP_TIMED_OUT;
 			destroy(nif, c, now);
 			continue;
 		}

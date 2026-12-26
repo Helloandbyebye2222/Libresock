@@ -13,14 +13,15 @@ Version 0.01.  libresockd answers on 10.0.0.2:
   TCP port 7    echo
   TCP port 9    discard
 
-The library offers ls_udp_bind/ls_udp_send and ls_tcp_listen/ls_tcp_send/
-ls_tcp_recv/ls_tcp_close.  Both APIs are callback based; see the headers
+The library offers ls_udp_bind/ls_udp_send and ls_tcp_listen/
+ls_tcp_connect/ls_tcp_send/ls_tcp_recv/ls_tcp_close.  Both APIs are callback based; see the headers
 in include/libresock and the daemon in apps/.
 
 Limitations
 -----------
   - No IP fragmentation, IPv6, routing or DHCP.
-  - TCP accepts connections but cannot open them.
+  - TCP can connect only to the local network, and does not support
+    simultaneous open.
   - No congestion control or window scaling.  The retransmission timeout
     follows RFC 6298, but with a 200 ms floor.
   - Out-of-order TCP segments are dropped and must be sent again.
@@ -63,6 +64,15 @@ To test TCP echo (Ctrl-D ends), and to check 100000 bytes end to end
 
   nc -N 10.0.0.2 7
   python3 tests/echo_client.py
+
+To test an outgoing connection, listen on the host:
+
+  nc -l 10.0.0.1 5000
+
+and in another terminal run the daemon with -c.  It sends a greeting and
+prints what you type in nc:
+
+  ./libresockd -c 10.0.0.1:5000 tap0
 
 To simulate a bad network, drop 5 percent of all frames:
 

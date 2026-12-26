@@ -1,5 +1,5 @@
 /*
- * libresock - TCP (RFC 9293), passive open
+ * libresock - TCP (RFC 9293)
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (C) 2026 Alexander
@@ -15,6 +15,7 @@
 #define LS_TCP_HDR_LEN    20
 #define LS_TCP_CONNS      16
 #define LS_TCP_LISTENERS  8
+#define LS_TCP_EPHEMERAL  49152	/* first local port for connect */
 #define LS_TCP_MSS        1460
 #define LS_TCP_WINDOW     8192	/* receive buffer */
 #define LS_TCP_SNDBUF     8192
@@ -27,6 +28,7 @@
 
 enum ls_tcp_state {
 	LS_TCP_FREE,
+	LS_TCP_SYN_SENT,
 	LS_TCP_SYN_RCVD,
 	LS_TCP_ESTABLISHED,
 	LS_TCP_FIN_WAIT_1,
@@ -38,11 +40,20 @@ enum ls_tcp_state {
 };
 
 enum ls_tcp_event {
-	LS_TCP_ACCEPT,		/* the handshake completed */
+	LS_TCP_ACCEPT,		/* an incoming handshake completed */
+	LS_TCP_CONNECTED,	/* ls_tcp_connect succeeded */
 	LS_TCP_DATA,		/* data is waiting: call ls_tcp_recv */
 	LS_TCP_SENT,		/* send buffer space became free */
 	LS_TCP_PEER_CLOSED,	/* the peer sent FIN; call ls_tcp_close */
 	LS_TCP_CLOSED		/* last event; forget the connection */
+};
+
+/* Why a connection ended, valid during LS_TCP_CLOSED. */
+enum ls_tcp_error {
+	LS_TCP_OK,		/* closed normally, or by us */
+	LS_TCP_REFUSED,		/* our SYN was answered with a reset */
+	LS_TCP_RESET,		/* the peer reset an open connection */
+	LS_TCP_TIMED_OUT	/* too many retransmissions */
 };
 
 struct ls_netif;
@@ -60,6 +71,7 @@ struct ls_tcp_listener {
 
 struct ls_tcp_conn {
 	enum ls_tcp_state state;
+	enum ls_tcp_error error;
 	unsigned char ip[4];		/* peer address */
 	unsigned int port, local_port;
 	uint32_t snd_una, snd_nxt;	/* oldest unacked, next to send */
@@ -85,6 +97,18 @@ struct ls_tcp_conn {
 /* Accept connections on port.  Returns 0 or -1. */
 int ls_tcp_listen(struct ls_netif *nif, unsigned int port,
 		  ls_tcp_handler handler, void *ctx);
+
+/*
+ * Open a connection to ip:port, which must be on the local network.
+ * Returns the connection, or NULL if the address or port is invalid or
+ * the table is full.  The handler is never called from inside this
+ * function: it later gets LS_TCP_CONNECTED, or LS_TCP_CLOSED with
+ * c->error saying why.  ls_tcp_close before then gives up.
+ */
+struct ls_tcp_conn *ls_tcp_connect(struct ls_netif *nif,
+				   const unsigned char *ip, unsigned int port,
+				   ls_tcp_handler handler, void *ctx,
+				   ls_time_t now);
 
 /* Queue data for sending.  Returns how many bytes were accepted. */
 size_t ls_tcp_send(struct ls_netif *nif, struct ls_tcp_conn *c,

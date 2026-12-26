@@ -91,6 +91,12 @@ static void tcp_service(struct ls_netif *nif, struct ls_tcp_conn *c,
 		ls_tcp_close(nif, c, now);
 }
 
+static ls_time_t to_ms(const struct timespec *ts)
+{
+	return (ls_time_t)ts->tv_sec * 1000 +
+	       (ls_time_t)(ts->tv_nsec / 1000000);
+}
+
 /* Unpredictable start for TCP sequence numbers. */
 static uint32_t random_seed(void)
 {
@@ -104,6 +110,52 @@ static uint32_t random_seed(void)
 	return seed;
 }
 
+#define GREETING "hello from libresock\n"
+
+/* The -c demo: send a line, print the replies until the peer closes. */
+static void tcp_client(struct ls_netif *nif, struct ls_tcp_conn *c,
+		       enum ls_tcp_event event, ls_time_t now, void *ctx)
+{
+	unsigned char data[1024];
+	size_t n;
+
+	(void)ctx;
+	if (event == LS_TCP_CONNECTED) {
+		tcp_log(c, "connected");
+		ls_tcp_send(nif, c, (const unsigned char *)GREETING,
+			    sizeof(GREETING) - 1, now);
+		return;
+	}
+	if (event == LS_TCP_CLOSED) {
+		tcp_log(c, c->error == LS_TCP_REFUSED ? "refused" :
+			c->error == LS_TCP_TIMED_OUT ? "timed out" :
+			c->error == LS_TCP_RESET ? "reset" : "closed");
+		return;
+	}
+	while ((n = ls_tcp_recv(nif, c, data, sizeof(data), now)) > 0)
+		fwrite(data, 1, n, stdout);
+	fflush(stdout);
+	if (c->state == LS_TCP_CLOSE_WAIT)
+		ls_tcp_close(nif, c, now);
+}
+
+/* Parse "a.b.c.d:port".  Returns 0 or -1. */
+static int parse_target(const char *s, unsigned char *ip, unsigned int *port)
+{
+	unsigned int a, b, c, d, p;
+	char end;
+
+	if (sscanf(s, "%3u.%3u.%3u.%3u:%5u%c", &a, &b, &c, &d, &p, &end) != 5 ||
+	    a > 255 || b > 255 || c > 255 || d > 255 || p == 0 || p > 0xffff)
+		return -1;
+	ip[0] = (unsigned char)a;
+	ip[1] = (unsigned char)b;
+	ip[2] = (unsigned char)c;
+	ip[3] = (unsigned char)d;
+	*port = p;
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	static const unsigned char mac[6] = { 0x02, 0, 0, 0, 0, 0x02 };
@@ -111,6 +163,9 @@ int main(int argc, char **argv)
 	static unsigned char buf[2048];
 	static struct ls_netif nif;
 	const char *ifname = "tap0";
+	const char *target = NULL;
+	unsigned char peer[4];
+	unsigned int peer_port = 0;
 	struct timespec ts;
 	int verbose = 0;
 	int fd, i = 1;
@@ -128,10 +183,18 @@ int main(int argc, char **argv)
 		}
 		i += 2;
 	}
+	if (i + 1 < argc && strcmp(argv[i], "-c") == 0) {
+		target = argv[i + 1];
+		if (parse_target(target, peer, &peer_port) != 0) {
+			fprintf(stderr, "libresockd: bad address %s\n", target);
+			return 2;
+		}
+		i += 2;
+	}
 	if (i < argc && argv[i][0] != '-')
 		ifname = argv[i++];
 	if (i < argc) {
-		fprintf(stderr, "usage: %s [-v] [-l percent] [interface]\n", argv[0]);
+		fprintf(stderr, "usage: %s [-v] [-l percent] [-c address:port] [interface]\n", argv[0]);
 		return 2;
 	}
 
@@ -154,6 +217,16 @@ int main(int argc, char **argv)
 	printf("libresockd 0.01: 10.0.0.2 on %s\n", ifname);
 	fflush(stdout);
 
+	if (target != NULL) {
+		if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0 ||
+		    ls_tcp_connect(&nif, peer, peer_port, tcp_client, NULL,
+				   to_ms(&ts)) == NULL) {
+			fprintf(stderr, "libresockd: cannot connect to %s\n",
+				target);
+			return 1;
+		}
+	}
+
 	for (;;) {
 		struct pollfd p;
 		ls_time_t now;
@@ -171,8 +244,7 @@ int main(int argc, char **argv)
 			perror("libresockd: clock_gettime");
 			break;
 		}
-		now = (ls_time_t)ts.tv_sec * 1000 +
-		      (ls_time_t)(ts.tv_nsec / 1000000);
+		now = to_ms(&ts);
 		if (ready > 0) {
 			n = read(fd, buf, sizeof(buf));
 			if (n < 0) {
