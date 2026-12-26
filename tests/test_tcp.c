@@ -236,6 +236,42 @@ static void test_timeout(void)
 	}
 }
 
+static void test_fast_recovery(void)
+{
+	uint32_t n;
+	int i;
+
+	/* Grow the window, so that there is more in flight. */
+	n = open_full();
+	ack_to(n + 536, 20);
+	ack_to(n + 1072, 21);
+	CHECK(conn->cwnd == 6 * 536 && conn->snd_nxt == n + 8 * 536);
+
+	/* Segments 3 and 5 are lost. */
+	for (i = 0; i < 3; i++)
+		ack_to(n + 1072, 30);
+	CHECK(sent_count == 1 && S_SEQ == n + 1072);
+	CHECK(conn->ssthresh == 3 * 536 && conn->cwnd == 6 * 536);
+	ack_to(n + 1072, 31);
+	CHECK(conn->cwnd == 7 * 536 && sent_count == 1);
+
+	/* A partial ACK resends the second loss at once. */
+	ack_to(n + 4 * 536, 40);
+	CHECK(conn->recovery != 0 && sent_count >= 1);
+	CHECK(conn->cwnd == 6 * 536);
+
+	/* Everything sent before the loss: back to ssthresh. */
+	ack_to(conn->recover, 50);
+	CHECK(conn->recovery == 0 && conn->cwnd == 3 * 536);
+
+	/* Duplicates right after a timeout do not cut twice. */
+	n = open_full();
+	ls_tcp_tick(&nif, 10 + LS_TCP_MIN_RTO);
+	for (i = 0; i < 4; i++)
+		ack_to(n, 300);
+	CHECK(conn->cwnd == 536 && sent_count == 0);
+}
+
 int main(void)
 {
 	uint32_t n;
@@ -553,11 +589,11 @@ int main(void)
 		CHECK(conn->snd_len == 464 && conn->snd_una == n + 536);
 		CHECK(memcmp(conn->sndbuf, big + 536, 464) == 0);
 
-		/* Three duplicate ACKs resend at once. */
+		/* Still repairing the timeout: duplicates do not resend. */
 		sent_count = 0;
 		for (i = 0; i < 3; i++)
 			feed(9, 1011, n + 536, ACK, 0, 0, 12);
-		CHECK(sent_count == 1 && S_SEQ == n + 536);
+		CHECK(sent_count == 0);
 
 		/* FIN waits for queued data. */
 		feed(9, 1011, n + 1000, ACK, 0, 0, 12);
@@ -603,6 +639,7 @@ int main(void)
 
 	test_window();
 	test_timeout();
+	test_fast_recovery();
 
 	printf("%s\n", bad ? "TCP tests failed" : "TCP tests passed");
 	return bad != 0;

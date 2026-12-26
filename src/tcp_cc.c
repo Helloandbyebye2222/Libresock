@@ -1,5 +1,5 @@
 /*
- * libresock - TCP congestion control (RFC 5681)
+ * libresock - TCP congestion control (RFC 5681, NewReno from RFC 6582)
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (C) 2026 Alexander
@@ -57,6 +57,17 @@ int ls_tcp_cc_ack(struct ls_tcp_conn *c, unsigned int acked)
 			c->recover = c->snd_una;
 	} else if (SEQ_LT(c->snd_una, c->recover)) {
 		again = 1;	/* partial ACK: the next one is lost too */
+		if (c->recovery == LS_TCP_REC_FAST) {
+			/* Deflate by what left the network. */
+			c->cwnd = c->cwnd > acked ? c->cwnd - acked : 0;
+			if (acked >= c->mss || c->cwnd < c->mss)
+				c->cwnd += c->mss;
+			return again;
+		}
+	} else if (c->recovery == LS_TCP_REC_FAST) {
+		c->recovery = LS_TCP_REC_NONE;
+		c->cwnd = c->ssthresh;
+		return 0;
 	} else {
 		c->recovery = LS_TCP_REC_NONE;
 	}
@@ -72,6 +83,29 @@ int ls_tcp_cc_ack(struct ls_tcp_conn *c, unsigned int acked)
 	if (c->cwnd > CWND_MAX)
 		c->cwnd = CWND_MAX;
 	return again;
+}
+
+/* A duplicate ACK: a segment has left the network, but not the next one. */
+int ls_tcp_cc_dupack(struct ls_tcp_conn *c)
+{
+	c->dupacks++;
+	if (c->recovery == LS_TCP_REC_FAST) {
+		if (c->cwnd < CWND_MAX)
+			c->cwnd += c->mss;
+		return 0;
+	}
+	/*
+	 * Three duplicates: the segment was probably lost.  Not while
+	 * still repairing an earlier loss (RFC 6582).
+	 */
+	if (c->dupacks != 3 || c->recovery != LS_TCP_REC_NONE ||
+	    SEQ_LT(c->snd_una, c->recover))
+		return 0;
+	c->ssthresh = half_flight(c);
+	c->cwnd = c->ssthresh + 3 * c->mss;
+	c->recovery = LS_TCP_REC_FAST;
+	c->recover = c->snd_nxt;
+	return 1;
 }
 
 /*

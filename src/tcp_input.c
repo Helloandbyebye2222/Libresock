@@ -302,8 +302,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 				ls_tcp_retransmit(nif, c, now);
 		} else if (ack == c->snd_una && dlen == 0 && !fin &&
 			   window == c->snd_wnd && c->snd_una != c->snd_nxt) {
-			/* Three duplicates: a segment was probably lost. */
-			if (++c->dupacks == 3 && window != 0)
+			if (window != 0 && ls_tcp_cc_dupack(c))
 				ls_tcp_retransmit(nif, c, now);
 		}
 		if (!SEQ_LT(ack, c->snd_una) &&
