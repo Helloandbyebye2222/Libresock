@@ -261,10 +261,11 @@ Step 2: Broadcast support
   [x] Unit tests
 
 Step 3: DHCP messages (src/dhcp.c)
-  [ ] Build DISCOVER and REQUEST
-  [ ] Parse OFFER, ACK and NAK with strict bounds checks
-  [ ] Read netmask, router, DNS server and lease times
-  [ ] Tests with truncated and malformed options, and a fuzz target
+  [x] Build DISCOVER and REQUEST
+  [x] Parse OFFER, ACK and NAK with strict bounds checks
+  [x] Read netmask, router, DNS server and lease times
+  [x] Tests with truncated and malformed options, and a fuzz target
+  [x] Option overload (options in the file and sname fields)
 
 Step 4: Lease handling
   [ ] Retry with backoff

@@ -10,6 +10,8 @@ tests/test_siphash
 __pycache__/
 tests/test_dns
 tests/test_resolver
+tests/test_dhcp
+fuzz/fuzz_dhcp
 fuzz/fuzz_ether
 fuzz/fuzz_dns
 fuzz/corpus_*/
