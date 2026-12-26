@@ -1,0 +1,51 @@
+/*
+ * libresock - what the TCP source files share; not a public header
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Alexander
+ */
+#ifndef LIBRESOCK_TCP_INTERNAL_H
+#define LIBRESOCK_TCP_INTERNAL_H
+
+#include "libresock/ether.h"
+#include "libresock/ip.h"
+#include "libresock/tcp.h"
+
+#define FIN 0x01
+#define SYN 0x02
+#define RST 0x04
+#define PSH 0x08
+#define ACK 0x10
+
+#define SEQ_LT(a, b)  ((int32_t)((a) - (b)) < 0)
+#define SEQ_GT(a, b)  SEQ_LT(b, a)
+
+#define PSEUDO_LEN 12
+#define MAX_SEG    (LS_ETH_MTU - LS_IP_HDR_LEN)
+
+void ls_tcp_destroy(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now);
+void ls_tcp_enter_time_wait(struct ls_netif *nif, struct ls_tcp_conn *c,
+			    ls_time_t now);
+struct ls_tcp_listener *ls_tcp_listener(struct ls_netif *nif,
+					unsigned int port);
+struct ls_tcp_conn *ls_tcp_new_conn(struct ls_netif *nif);
+unsigned int ls_tcp_checksum(const unsigned char *src,
+				 const unsigned char *dst,
+				 const unsigned char *seg, size_t len);
+void ls_tcp_send_rst(struct ls_netif *nif, const unsigned char *dst,
+		     unsigned int sport, unsigned int dport,
+		     uint32_t seq, uint32_t ack, unsigned int flags,
+		     ls_time_t now);
+void ls_tcp_send_ack(struct ls_netif *nif, const struct ls_tcp_conn *c,
+		     ls_time_t now);
+void ls_tcp_send_synack(struct ls_netif *nif, struct ls_tcp_conn *c,
+			ls_time_t now);
+void ls_tcp_send_syn(struct ls_netif *nif, struct ls_tcp_conn *c,
+		     ls_time_t now);
+void ls_tcp_rtt_begin(struct ls_tcp_conn *c, uint32_t end, ls_time_t now);
+void ls_tcp_rtt_end(struct ls_tcp_conn *c, ls_time_t now);
+void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now);
+void ls_tcp_retransmit(struct ls_netif *nif, struct ls_tcp_conn *c,
+		       int all, ls_time_t now);
+
+#endif

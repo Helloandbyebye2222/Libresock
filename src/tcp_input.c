@@ -1,0 +1,384 @@
+/*
+ * libresock - TCP: incoming segments and reassembly
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Alexander
+ */
+#include <string.h>
+
+#include "tcp_internal.h"
+
+static uint32_t get32(const unsigned char *p)
+{
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+	       ((uint32_t)p[2] << 8) | p[3];
+}
+
+/*
+ * Note that [start, end) is held beyond a gap, joining ranges that touch.
+ * If the table is full the data is forgotten, and will be sent again.
+ */
+static void ooo_add(struct ls_tcp_conn *c, uint32_t start, uint32_t end)
+{
+	int i = 0;
+
+	while (i < c->ooo_count) {
+		struct ls_tcp_range *r = &c->ooo[i];
+
+		if (SEQ_GT(start, r->end) || SEQ_LT(end, r->start)) {
+			i++;
+			continue;
+		}
+		if (SEQ_LT(r->start, start))
+			start = r->start;
+		if (SEQ_GT(r->end, end))
+			end = r->end;
+		*r = c->ooo[--c->ooo_count];
+		i = 0;		/* the range grew: look again */
+	}
+	if (c->ooo_count < LS_TCP_OOO) {
+		c->ooo[c->ooo_count].start = start;
+		c->ooo[c->ooo_count].end = end;
+		c->ooo_count++;
+	}
+}
+
+/* rcv_nxt advanced: take in the held data it now reaches. */
+static void ooo_merge(struct ls_tcp_conn *c)
+{
+	int i = 0;
+
+	while (i < c->ooo_count) {
+		struct ls_tcp_range *r = &c->ooo[i];
+
+		if (SEQ_GT(r->start, c->rcv_nxt)) {
+			i++;
+			continue;
+		}
+		if (SEQ_GT(r->end, c->rcv_nxt)) {
+			/* The bytes are already in place in rcvbuf. */
+			c->rcv_len += (size_t)(r->end - c->rcv_nxt);
+			c->rcv_nxt = r->end;
+		}
+		*r = c->ooo[--c->ooo_count];
+		i = 0;
+	}
+}
+
+static unsigned int parse_mss(const unsigned char *seg, size_t hlen)
+{
+	size_t i = LS_TCP_HDR_LEN;
+
+	while (i < hlen && seg[i] != 0) {
+		if (seg[i] == 1) {	/* padding */
+			i++;
+			continue;
+		}
+		if (i + 1 >= hlen || seg[i + 1] < 2 || i + seg[i + 1] > hlen)
+			break;
+		if (seg[i] == 2 && seg[i + 1] == 4) {
+			unsigned int mss = ((unsigned int)seg[i + 2] << 8) |
+					   seg[i + 3];
+
+			if (mss == 0)
+				break;
+			return mss < LS_TCP_MSS ? mss : LS_TCP_MSS;
+		}
+		i += seg[i + 1];
+	}
+	return 536;		/* the default when no option is given */
+}
+
+/* The answer to our SYN. */
+static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
+			   const unsigned char *seg, size_t hlen,
+			   ls_time_t now)
+{
+	unsigned int flags = seg[13];
+	uint32_t seq = get32(seg + 4);
+	uint32_t ack = get32(seg + 8);
+
+	if ((flags & ACK) && ack != c->snd_nxt) {
+		if (!(flags & RST))
+			ls_tcp_send_rst(nif, c->ip, c->local_port, c->port, ack, 0,
+				 RST, now);
+		return;
+	}
+	if (flags & RST) {
+		if (flags & ACK) {
+			c->error = LS_TCP_REFUSED;
+			ls_tcp_destroy(nif, c, now);
+		}
+		return;
+	}
+	/* Simultaneous open (a SYN without ACK) is not supported. */
+	if ((flags & (SYN | ACK)) != (SYN | ACK))
+		return;
+
+	c->state = LS_TCP_ESTABLISHED;
+	c->rcv_nxt = seq + 1;	/* data on a SYN is sent again */
+	c->mss = parse_mss(seg, hlen);
+	c->snd_una = ack;
+	c->snd_wnd = ((unsigned int)seg[14] << 8) | seg[15];
+	c->snd_wl1 = seq;
+	c->snd_wl2 = ack;
+	c->retries = 0;
+	ls_tcp_rtt_end(c, now);
+	ls_tcp_send_ack(nif, c, now);
+	c->handler(nif, c, LS_TCP_CONNECTED, now, c->ctx);
+	ls_tcp_output(nif, c, now);
+}
+
+/* A segment that belongs to no connection. */
+static void unknown(struct ls_netif *nif, const unsigned char *src,
+		    const unsigned char *seg, size_t hlen, size_t dlen,
+		    ls_time_t now)
+{
+	unsigned int sport = ((unsigned int)seg[0] << 8) | seg[1];
+	unsigned int dport = ((unsigned int)seg[2] << 8) | seg[3];
+	unsigned int flags = seg[13];
+	uint32_t seq = get32(seg + 4);
+	struct ls_tcp_listener *l = ls_tcp_listener(nif, dport);
+	struct ls_tcp_conn *c;
+
+	if (flags & RST)
+		return;
+	if (flags & ACK) {
+		ls_tcp_send_rst(nif, src, dport, sport, get32(seg + 8), 0, RST, now);
+		return;
+	}
+	if (l == NULL) {
+		seq += (uint32_t)dlen + !!(flags & SYN) + !!(flags & FIN);
+		ls_tcp_send_rst(nif, src, dport, sport, 0, seq, RST | ACK, now);
+		return;
+	}
+	if (!(flags & SYN) || (flags & FIN))
+		return;
+	c = ls_tcp_new_conn(nif);
+	if (c == NULL)
+		return;		/* full: the peer will try again */
+
+	memset(c, 0, sizeof(*c));
+	c->state = LS_TCP_SYN_RCVD;
+	memcpy(c->ip, src, 4);
+	c->port = sport;
+	c->local_port = dport;
+	c->rcv_nxt = seq + 1;
+	nif->tcp_isn += 64000 + (uint32_t)now;
+	c->snd_una = nif->tcp_isn;
+	c->snd_nxt = c->snd_una + 1;
+	c->mss = parse_mss(seg, hlen);
+	c->rto = LS_TCP_INIT_RTO;
+	ls_tcp_rtt_begin(c, c->snd_nxt, now);
+	c->handler = l->handler;
+	c->ctx = l->ctx;
+	ls_tcp_send_synack(nif, c, now);
+}
+
+void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
+		  const unsigned char *seg, size_t len, ls_time_t now)
+{
+	struct ls_tcp_conn *c = NULL;
+	unsigned int sport, dport, flags;
+	uint32_t seq, ack, end, edge;
+	size_t hlen, dlen;
+	int i, fin, need_ack = 0, peer_closed = 0, got_data = 0;
+	size_t window, space, freed = 0;
+
+	if (len < LS_TCP_HDR_LEN || len > MAX_SEG)
+		return;
+	hlen = (size_t)(seg[12] >> 4) * 4;
+	if (hlen < LS_TCP_HDR_LEN || hlen > len)
+		return;
+	if (ls_tcp_checksum(src, nif->ip, seg, len) != 0)
+		return;
+	sport = ((unsigned int)seg[0] << 8) | seg[1];
+	dport = ((unsigned int)seg[2] << 8) | seg[3];
+	if (sport == 0 || dport == 0)
+		return;
+	flags = seg[13];
+	seq = get32(seg + 4);
+	ack = get32(seg + 8);
+	dlen = len - hlen;
+	fin = (flags & FIN) != 0;
+
+	for (i = 0; i < LS_TCP_CONNS; i++) {
+		struct ls_tcp_conn *t = &nif->tcp[i];
+
+		if (t->state != LS_TCP_FREE && t->port == sport &&
+		    t->local_port == dport && memcmp(t->ip, src, 4) == 0)
+			c = t;
+	}
+	if (c == NULL) {
+		unknown(nif, src, seg, hlen, dlen, now);
+		return;
+	}
+
+	if (c->state == LS_TCP_SYN_SENT) {
+		syn_sent_input(nif, c, seg, hlen, now);
+		return;
+	}
+
+	/* Our SYN-ACK was lost and the peer repeated its SYN. */
+	if (c->state == LS_TCP_SYN_RCVD && (flags & (SYN | ACK | RST)) == SYN &&
+	    seq + 1 == c->rcv_nxt) {
+		c->rtt_timing = 0;
+		ls_tcp_send_synack(nif, c, now);
+		return;
+	}
+
+	/* Does any part of the segment fall in our receive window? */
+	space = LS_TCP_WINDOW - c->rcv_len;
+	edge = c->rcv_nxt + (uint32_t)space;
+	end = seq + (uint32_t)dlen + !!(flags & SYN) + fin;
+	/* With the window shut, ACK and RST must still get through. */
+	if (!(space == 0 && seq == c->rcv_nxt) &&
+	    (end == seq ? (SEQ_LT(seq, c->rcv_nxt) || !SEQ_LT(seq, edge))
+			: (!SEQ_GT(end, c->rcv_nxt) || !SEQ_LT(seq, edge)))) {
+		if (!(flags & RST)) {
+			if (c->state == LS_TCP_TIME_WAIT && fin)
+				c->timer = now;	/* our last ACK was lost */
+			ls_tcp_send_ack(nif, c, now);
+		}
+		return;
+	}
+
+	/* RFC 5961: only an exact RST or a fresh ACK is trusted. */
+	if (flags & RST) {
+		if (seq == c->rcv_nxt) {
+			c->error = LS_TCP_RESET;
+			ls_tcp_destroy(nif, c, now);
+		} else {
+			ls_tcp_send_ack(nif, c, now);
+		}
+		return;
+	}
+	if (flags & SYN) {
+		ls_tcp_send_ack(nif, c, now);
+		return;
+	}
+	if (!(flags & ACK))
+		return;
+
+	window = ((size_t)seg[14] << 8) | seg[15];
+	if (c->state == LS_TCP_SYN_RCVD) {
+		if (ack != c->snd_nxt) {
+			ls_tcp_send_rst(nif, src, dport, sport, ack, 0, RST, now);
+			return;
+		}
+		c->state = LS_TCP_ESTABLISHED;
+		c->snd_una = ack;
+		c->snd_wnd = (unsigned int)window;
+		c->snd_wl1 = seq;
+		c->snd_wl2 = ack;
+		c->retries = 0;
+		ls_tcp_rtt_end(c, now);
+		c->handler(nif, c, LS_TCP_ACCEPT, now, c->ctx);
+	} else {
+		if (SEQ_GT(ack, c->snd_nxt)) {
+			ls_tcp_send_ack(nif, c, now);
+			return;
+		}
+		if (SEQ_GT(ack, c->snd_una)) {
+			freed = (size_t)(ack - c->snd_una);
+			if (freed > c->snd_len)
+				freed = c->snd_len;	/* the FIN */
+			c->snd_len -= freed;
+			memmove(c->sndbuf, c->sndbuf + freed, c->snd_len);
+			c->snd_una = ack;
+			c->timer = now;
+			c->retries = 0;
+			c->dupacks = 0;
+			ls_tcp_rtt_end(c, now);
+		} else if (ack == c->snd_una && dlen == 0 && !fin &&
+			   window == c->snd_wnd && c->snd_una != c->snd_nxt) {
+			/* Three duplicates: a segment was probably lost. */
+			if (++c->dupacks == 3 && window != 0)
+				ls_tcp_retransmit(nif, c, 0, now);
+		}
+		if (!SEQ_LT(ack, c->snd_una) &&
+		    (SEQ_LT(c->snd_wl1, seq) ||
+		     (c->snd_wl1 == seq && !SEQ_LT(ack, c->snd_wl2)))) {
+			c->snd_wnd = (unsigned int)window;
+			c->snd_wl1 = seq;
+			c->snd_wl2 = ack;
+		}
+		if (window == 0)
+			c->retries = 0;	/* alive, just not reading */
+	}
+
+	if (c->fin_sent && c->snd_una == c->snd_nxt) {
+		if (c->state == LS_TCP_FIN_WAIT_1) {
+			c->state = LS_TCP_FIN_WAIT_2;
+			c->timer = now;
+		} else if (c->state == LS_TCP_CLOSING) {
+			ls_tcp_enter_time_wait(nif, c, now);
+			return;
+		} else if (c->state == LS_TCP_LAST_ACK) {
+			ls_tcp_destroy(nif, c, now);
+			return;
+		}
+	}
+
+	if ((dlen > 0 || fin) && SEQ_GT(seq, c->rcv_nxt)) {
+		/* A gap.  Hold the data; a FIN here is sent again. */
+		size_t off = (size_t)(seq - c->rcv_nxt);
+
+		if (c->state == LS_TCP_ESTABLISHED && off < space) {
+			size_t n = dlen < space - off ? dlen : space - off;
+
+			if (n > 0) {
+				memcpy(c->rcvbuf + c->rcv_len + off,
+				       seg + hlen, n);
+				ooo_add(c, seq, seq + (uint32_t)n);
+			}
+		}
+		ls_tcp_send_ack(nif, c, now);		/* ask for what is missing */
+	} else if ((dlen > 0 || fin) &&
+		   (c->state == LS_TCP_ESTABLISHED ||
+		    c->state == LS_TCP_FIN_WAIT_1 ||
+		    c->state == LS_TCP_FIN_WAIT_2)) {
+		/* Skip what we have and cut what does not fit. */
+		size_t skip = (size_t)(c->rcv_nxt - seq);
+
+		dlen -= skip;
+		if (dlen > space) {
+			dlen = space;
+			fin = 0;
+		}
+		/* After ls_tcp_close nobody reads, so data is dropped. */
+		if (dlen > 0 && c->state == LS_TCP_ESTABLISHED) {
+			memcpy(c->rcvbuf + c->rcv_len, seg + hlen + skip, dlen);
+			c->rcv_len += dlen;
+			got_data = 1;
+		}
+		c->rcv_nxt += (uint32_t)dlen;
+		ooo_merge(c);
+		need_ack = 1;
+
+		if (fin) {
+			c->rcv_nxt++;
+			if (c->state == LS_TCP_ESTABLISHED) {
+				c->state = LS_TCP_CLOSE_WAIT;
+				peer_closed = 1;
+			} else if (c->state == LS_TCP_FIN_WAIT_1) {
+				c->state = LS_TCP_CLOSING;
+			} else {
+				ls_tcp_send_ack(nif, c, now);
+				ls_tcp_enter_time_wait(nif, c, now);
+				return;
+			}
+		}
+	}
+	if (need_ack)
+		ls_tcp_send_ack(nif, c, now);
+
+	/* Callbacks last: they may send or close. */
+	if (freed && c->handler != NULL)
+		c->handler(nif, c, LS_TCP_SENT, now, c->ctx);
+	if (got_data && c->handler != NULL)
+		c->handler(nif, c, LS_TCP_DATA, now, c->ctx);
+	if (peer_closed && c->handler != NULL)
+		c->handler(nif, c, LS_TCP_PEER_CLOSED, now, c->ctx);
+	ls_tcp_output(nif, c, now);
+}

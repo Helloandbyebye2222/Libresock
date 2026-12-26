@@ -10,12 +10,14 @@ CPPFLAGS = -Iinclude
 LIB      = libresock.a
 DAEMON   = libresockd
 LIBOBJS  = src/tap.o src/dump.o src/ether.o src/arp.o \
-	  src/checksum.o src/ip.o src/icmp.o src/udp.o src/tcp.o
+	  src/checksum.o src/ip.o src/icmp.o src/udp.o src/tcp.o \
+	  src/tcp_input.o src/tcp_output.o
 HEADERS  = include/libresock/tap.h include/libresock/dump.h \
 	  include/libresock/ether.h include/libresock/arp.h \
 	  include/libresock/checksum.h include/libresock/ip.h \
 	  include/libresock/icmp.h include/libresock/udp.h \
-	  include/libresock/tcp.h include/libresock/time.h
+	  include/libresock/tcp.h include/libresock/time.h \
+	  src/tcp_internal.h
 
 all: $(LIB) $(DAEMON)
 
