@@ -55,3 +55,29 @@ Release 0.01
 Not in 0.01
   IP fragmentation, IPv6, congestion control, TCP options beyond MSS,
   active open (connect), routing, DHCP
+
+
+libresock 0.02 checklist
+========================
+
+Step 1: Retransmission timing
+  [x] Millisecond clock throughout the library
+  [x] Round-trip time estimate and backoff (RFC 6298)
+  [x] Done when: echo survives simulated packet loss
+
+Step 2: TCP active open
+  [x] SYN-SENT state and ephemeral ports
+  [x] ls_tcp_connect, with refused and timed-out errors
+  [x] libresockd -c demo
+  [x] Done when: libresockd connects to "nc -l" on the host
+
+Step 3: Out-of-order reassembly
+  [x] Hold segments beyond a gap and join them
+  [x] Tests for gaps, overlaps and the window edge
+  [x] Done when: transfers under loss are faster
+
+Release 0.02
+  [x] All tests pass with gcc and clang
+  [x] Run the tests under AddressSanitizer
+  [x] Update README
+  [x] Tag version 0.02
