@@ -11,13 +11,14 @@ LIB      = libresock.a
 DAEMON   = libresockd
 LIBOBJS  = src/tap.o src/dump.o src/ether.o src/arp.o \
 	  src/checksum.o src/ip.o src/icmp.o src/udp.o src/tcp.o \
-	  src/tcp_input.o src/tcp_output.o
+	  src/tcp_input.o src/tcp_output.o \
+	  src/siphash.o
 HEADERS  = include/libresock/tap.h include/libresock/dump.h \
 	  include/libresock/ether.h include/libresock/arp.h \
 	  include/libresock/checksum.h include/libresock/ip.h \
 	  include/libresock/icmp.h include/libresock/udp.h \
 	  include/libresock/tcp.h include/libresock/time.h \
-	  src/tcp_internal.h
+	  src/tcp_internal.h src/siphash.h
 
 all: $(LIB) $(DAEMON)
 
@@ -27,7 +28,8 @@ $(LIB): $(LIBOBJS)
 $(DAEMON): apps/libresockd.o $(LIB)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ apps/libresockd.o $(LIB)
 
-TESTS    = tests/test_dump tests/test_arp tests/test_ip tests/test_udp tests/test_tcp
+TESTS    = tests/test_dump tests/test_arp tests/test_ip tests/test_udp tests/test_tcp \
+	  tests/test_siphash
 TESTOBJS = $(TESTS:=.o)
 
 $(TESTS): %: %.o $(LIB)
@@ -41,6 +43,7 @@ check: $(TESTS)
 	./tests/test_ip
 	./tests/test_udp
 	./tests/test_tcp
+	./tests/test_siphash
 
 clean:
 	rm -f src/*.o apps/*.o tests/*.o $(LIB) $(DAEMON) $(TESTS)

@@ -6,4 +6,5 @@ tests/test_arp
 tests/test_ip
 tests/test_udp
 tests/test_tcp
+tests/test_siphash
 __pycache__/
