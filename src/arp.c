@@ -86,9 +86,6 @@ void ls_arp_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 	unsigned int oper;
 	int for_us;
 
-	/* With no address there is nothing to answer or remember. */
-	if (ip_unset(nif->ip))
-		return;
 	/* len may be larger than needed because of Ethernet padding. */
 	if (len < LS_ARP_LEN || memcmp(pkt, fixed, sizeof(fixed)) != 0)
 		return;
@@ -99,6 +96,16 @@ void ls_arp_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 	sha = pkt + 8;
 	spa = pkt + 14;
 	tpa = pkt + 24;
+
+	/* A claim on the address we are probing, or a rival probe. */
+	if (!ip_unset(nif->arp_probe) && memcmp(sha, nif->mac, 6) != 0 &&
+	    (memcmp(spa, nif->arp_probe, 4) == 0 ||
+	     (oper == ARP_REQUEST && ip_unset(spa) &&
+	      memcmp(tpa, nif->arp_probe, 4) == 0)))
+		nif->arp_conflict = 1;
+	/* With no address there is nothing to answer or remember. */
+	if (ip_unset(nif->ip))
+		return;
 
 	/* Drop group or empty senders, and claims on our own addresses. */
 	if ((sha[0] & 1) || memcmp(sha, zero, 6) == 0 ||

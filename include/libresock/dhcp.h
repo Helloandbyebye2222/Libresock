@@ -18,6 +18,7 @@ enum ls_dhcp_type {
 	LS_DHCP_DISCOVER = 1,
 	LS_DHCP_OFFER = 2,
 	LS_DHCP_REQUEST = 3,
+	LS_DHCP_DECLINE = 4,
 	LS_DHCP_ACK = 5,
 	LS_DHCP_NAK = 6
 };
@@ -34,10 +35,11 @@ struct ls_dhcp_reply {
 };
 
 /*
- * Build a DISCOVER or REQUEST into buf.  mac is our hardware address.
+ * Build a DISCOVER, REQUEST or DECLINE into buf.  mac is our hardware address.
  * The other addresses are NULL except in a REQUEST, which has either
  * requested and server (answering an OFFER) or ciaddr, the address we
- * hold (renewing or rebinding).  Returns the length, or -1 if the
+ * hold (renewing or rebinding).  A DECLINE has requested and server.
+ * Returns the length, or -1 if the
  * arguments do not fit this or buf is too small.
  */
 int ls_dhcp_build(unsigned char *buf, size_t size, enum ls_dhcp_type type,

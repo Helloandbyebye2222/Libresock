@@ -16,13 +16,15 @@ LIBOBJS  = src/tap.o src/dump.o src/ether.o src/arp.o \
 	  src/tcp_input.o src/tcp_output.o \
 	  src/tcp_cc.o src/tcp_pmtu.o \
 	  src/siphash.o src/dns.o \
-	  src/dns_resolver.o src/dhcp.o
+	  src/dns_resolver.o src/dhcp.o \
+	  src/dhcp_client.o
 HEADERS  = include/libresock/tap.h include/libresock/dump.h \
 	  include/libresock/ether.h include/libresock/arp.h \
 	  include/libresock/checksum.h include/libresock/ip.h \
 	  include/libresock/icmp.h include/libresock/udp.h \
 	  include/libresock/tcp.h include/libresock/time.h \
 	  include/libresock/dns.h include/libresock/dhcp.h \
+	  include/libresock/dhcp_client.h \
 	  src/tcp_internal.h src/siphash.h src/bytes.h
 
 all: $(LIB) $(DAEMON)
@@ -35,7 +37,8 @@ $(DAEMON): apps/libresockd.o $(LIB)
 
 TESTS    = tests/test_dump tests/test_arp tests/test_ip tests/test_udp tests/test_tcp \
 	  tests/test_siphash tests/test_dns \
-	  tests/test_resolver tests/test_dhcp
+	  tests/test_resolver tests/test_dhcp \
+	  tests/test_dhcp_client
 TESTOBJS = $(TESTS:=.o)
 
 $(TESTS): %: %.o $(LIB)
@@ -53,6 +56,7 @@ check: $(TESTS)
 	./tests/test_dns
 	./tests/test_resolver
 	./tests/test_dhcp
+	./tests/test_dhcp_client
 
 # libFuzzer targets, built from the sources so that all of it is
 # instrumented.

@@ -222,7 +222,7 @@ struct ls_tcp_conn *ls_tcp_connect(struct ls_netif *nif,
 
 	if (!nif->tcp_has_secret || port == 0 || port > 0xffff ||
 	    handler == NULL || ip[0] == 0 || ip[0] == 127 || ip[0] >= 224 ||
-	    memcmp(ip, nif->ip, 4) == 0)
+	    ip_unset(nif->ip) || memcmp(ip, nif->ip, 4) == 0)
 		return NULL;
 	c = ls_tcp_new_conn(nif);
 	if (c == NULL)
@@ -244,6 +244,20 @@ struct ls_tcp_conn *ls_tcp_connect(struct ls_netif *nif,
 	ls_tcp_rtt_begin(c, c->snd_nxt, now);
 	ls_tcp_send_syn(nif, c, now);
 	return c;
+}
+
+void ls_tcp_abort_all(struct ls_netif *nif, ls_time_t now)
+{
+	int i;
+
+	for (i = 0; i < LS_TCP_CONNS; i++) {
+		struct ls_tcp_conn *c = &nif->tcp[i];
+
+		if (c->state == LS_TCP_FREE)
+			continue;
+		c->error = LS_TCP_ADDR_LOST;
+		ls_tcp_destroy(nif, c, now);
+	}
 }
 
 void ls_tcp_tick(struct ls_netif *nif, ls_time_t now)

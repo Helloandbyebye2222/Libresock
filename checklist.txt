@@ -268,11 +268,11 @@ Step 3: DHCP messages (src/dhcp.c)
   [x] Option overload (options in the file and sname fields)
 
 Step 4: Lease handling
-  [ ] Retry with backoff
-  [ ] Renew and rebind before the lease expires
-  [ ] Close TCP connections if the address is lost or changes
-  [ ] ARP probe the offered address and DECLINE it if it is taken
-  [ ] Unit tests
+  [x] Retry with backoff
+  [x] Renew and rebind before the lease expires
+  [x] Close TCP connections if the address is lost or changes
+  [x] ARP probe the offered address and DECLINE it if it is taken
+  [x] Unit tests
 
 Step 5: libresockd
   [ ] -D option to configure the stack with DHCP

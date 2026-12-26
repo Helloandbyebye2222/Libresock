@@ -57,9 +57,10 @@ int ls_dhcp_build(unsigned char *buf, size_t size, enum ls_dhcp_type type,
 	if (type == LS_DHCP_DISCOVER) {
 		if (ciaddr != NULL || requested != NULL || server != NULL)
 			return -1;
-	} else if (type != LS_DHCP_REQUEST ||
+	} else if ((type != LS_DHCP_REQUEST && type != LS_DHCP_DECLINE) ||
 		   (requested == NULL) != (server == NULL) ||
-		   (ciaddr == NULL) == (requested == NULL)) {
+		   (ciaddr == NULL) == (requested == NULL) ||
+		   (type == LS_DHCP_DECLINE && ciaddr != NULL)) {
 		return -1;
 	}
 
@@ -81,8 +82,11 @@ int ls_dhcp_build(unsigned char *buf, size_t size, enum ls_dhcp_type type,
 		p = put_addr(p, OPT_REQUESTED, requested);
 		p = put_addr(p, OPT_SERVER, server);
 	}
-	memcpy(p, params, sizeof(params));
-	p[sizeof(params)] = OPT_END;
+	if (type != LS_DHCP_DECLINE) {
+		memcpy(p, params, sizeof(params));
+		p += sizeof(params);
+	}
+	*p = OPT_END;
 	return LS_DHCP_MSG_LEN;
 }
 

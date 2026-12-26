@@ -58,10 +58,11 @@ enum ls_tcp_event {
 
 /* Why a connection ended, valid during LS_TCP_CLOSED. */
 enum ls_tcp_error {
-	LS_TCP_OK,	 /* closed normally, or by us */
-	LS_TCP_REFUSED,	 /* our SYN was answered with a reset */
-	LS_TCP_RESET,	 /* the peer reset an open connection */
-	LS_TCP_TIMED_OUT /* too many retransmissions */
+	LS_TCP_OK,	  /* closed normally, or by us */
+	LS_TCP_REFUSED,	  /* our SYN was answered with a reset */
+	LS_TCP_RESET,	  /* the peer reset an open connection */
+	LS_TCP_TIMED_OUT, /* too many retransmissions */
+	LS_TCP_ADDR_LOST  /* our address is gone */
 };
 
 struct ls_netif;
@@ -182,6 +183,9 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
  */
 void ls_tcp_frag_needed(struct ls_netif *nif, const unsigned char *quote,
 			size_t len, unsigned int mtu, ls_time_t now);
+
+/* Drop every connection, sending nothing: our address is gone. */
+void ls_tcp_abort_all(struct ls_netif *nif, ls_time_t now);
 
 /* Run timers.  Call at least every 100 ms. */
 void ls_tcp_tick(struct ls_netif *nif, ls_time_t now);

@@ -11,6 +11,7 @@ __pycache__/
 tests/test_dns
 tests/test_resolver
 tests/test_dhcp
+tests/test_dhcp_client
 fuzz/fuzz_dhcp
 fuzz/fuzz_ether
 fuzz/fuzz_dns
