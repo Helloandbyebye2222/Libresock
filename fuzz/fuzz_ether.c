@@ -68,12 +68,19 @@ static void tcp_echo(struct ls_netif *n, struct ls_tcp_conn *c,
 		ls_tcp_close(n, c, now);
 }
 
-/* A handshake segment from the peer. */
+/* Whether the peer offers timestamps in this run. */
+static int timestamps;
+
+/* A handshake segment from the peer, its timestamp clock at 1000. */
 static void peer_tcp(unsigned int flags, uint32_t seq, uint32_t ack)
 {
-	unsigned char f[62];
+	unsigned char f[74];
 	/* A SYN also carries SACK-permitted and a window scale. */
 	size_t len = flags & 0x02 ? 28 : 20;
+	size_t ts = len; /* where the timestamp goes */
+
+	if (timestamps)
+		len += 12;
 
 	memset(f, 0, sizeof(f));
 	memcpy(f, our_mac, 6);
@@ -93,7 +100,7 @@ static void peer_tcp(unsigned int flags, uint32_t seq, uint32_t ack)
 	f[46] = (unsigned char)((len / 4) << 4);
 	f[47] = (unsigned char)flags;
 	put16(f + 48, 8192);
-	if (len == 28) {
+	if (flags & 0x02) {
 		f[54] = 4;
 		f[55] = 2;
 		f[56] = 1;
@@ -102,6 +109,14 @@ static void peer_tcp(unsigned int flags, uint32_t seq, uint32_t ack)
 		f[59] = 3;
 		f[60] = 3;
 		f[61] = 2;
+	}
+	if (timestamps) {
+		unsigned char *o = f + 34 + ts;
+
+		o[0] = o[1] = 1;
+		o[2] = 8;
+		o[3] = 10;
+		put32(o + 4, 1000);
 	}
 	put16(f + 50,
 	      ls_checksum_pseudo(peer_ip, our_ip, LS_IP_P_TCP, f + 34, len));
@@ -149,15 +164,21 @@ static void setup(int configured)
 	ls_tcp_connect(&nif, peer_ip, PEER_PORT, tcp_echo, NULL, 1);
 }
 
-/* Make the edges of a leading SACK option (1 1 5 len) relative. */
+/*
+ * Make the edges of a SACK option (1 1 5 len) relative.  It comes first,
+ * or right after a timestamp.
+ */
 static void shift_sack(unsigned char *seg, size_t slen, uint32_t base)
 {
 	size_t hlen = (size_t)(seg[12] >> 4) * 4, i;
+	size_t at = 20;
 
-	if (hlen < 32 || hlen > slen || seg[20] != 1 || seg[21] != 1 ||
-	    seg[22] != 5)
+	if (hlen >= 32 && hlen <= slen && seg[22] == 8)
+		at = 32;
+	if (hlen < at + 12 || hlen > slen || seg[at] != 1 || seg[at + 1] != 1 ||
+	    seg[at + 2] != 5)
 		return;
-	for (i = 24; i + 4 <= hlen; i += 4)
+	for (i = at + 4; i + 4 <= hlen; i += 4)
 		put32(seg + i, get32(seg + i) + base);
 }
 
@@ -249,10 +270,17 @@ static void run(const unsigned char *data, size_t size, int configured)
 	}
 }
 
-/* Every input is tried both with and without an address. */
+/*
+ * Every input is tried with and without an address, and with an address
+ * both with and without timestamps.
+ */
 int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 {
+	timestamps = 0;
 	run(data, size, 1);
+	timestamps = 1;
+	run(data, size, 1);
+	timestamps = 0;
 	run(data, size, 0);
 	return 0;
 }

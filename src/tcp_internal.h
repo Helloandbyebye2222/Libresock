@@ -31,7 +31,9 @@
 #define LS_TCP_REC_FAST	   2
 #define LS_TCP_REC_SACK	   3
 #define TS_LEN		   12 /* the timestamp option, padded */
-#define MAX_SEG		   (LS_ETH_MTU - LS_IP_HDR_LEN)
+/* After 24 days of silence the peer's clock may have wrapped (RFC 7323). */
+#define TS_MAX_IDLE ((ls_time_t)24 * 86400 * 1000)
+#define MAX_SEG	    (LS_ETH_MTU - LS_IP_HDR_LEN)
 
 /*
  * Copy into or out of a ring buffer, starting off bytes after head.

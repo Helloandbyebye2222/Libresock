@@ -96,7 +96,7 @@ static const unsigned char *find_option(const unsigned char *seg, size_t hlen,
 
 /* Take the options of a SYN. */
 static void syn_options(struct ls_tcp_conn *c, const unsigned char *seg,
-			size_t hlen)
+			size_t hlen, ls_time_t now)
 {
 	const unsigned char *o = find_option(seg, hlen, 2);
 	unsigned int mss = o != NULL && o[1] == 4 ? get16(o + 2) : 0;
@@ -114,6 +114,7 @@ static void syn_options(struct ls_tcp_conn *c, const unsigned char *seg,
 	o = find_option(seg, hlen, 8);
 	c->ts_ok = o != NULL && o[1] == 10 && c->peer_mss > 2 * TS_LEN;
 	c->ts_recent = c->ts_ok ? get32(o + 2) : 0;
+	c->ts_recent_at = now;
 }
 
 /* The timestamp option of a later segment, or NULL. */
@@ -128,18 +129,27 @@ static const unsigned char *timestamp(const struct ls_tcp_conn *c,
 	return o != NULL && o[1] == 10 ? o : NULL;
 }
 
+/* Is this older than what the peer has sent already (PAWS)? */
+static int stale(const struct ls_tcp_conn *c, uint32_t tsval, ls_time_t now)
+{
+	return SEQ_LT(tsval, c->ts_recent) &&
+	       now - c->ts_recent_at <= TS_MAX_IDLE;
+}
+
 /*
  * RFC 7323 section 4.3: keep the value to echo from a segment that is no
  * older and does not start beyond what we have acknowledged.
  */
 static void note_timestamp(struct ls_tcp_conn *c, const unsigned char *seg,
-			   size_t hlen)
+			   size_t hlen, ls_time_t now)
 {
 	const unsigned char *o = timestamp(c, seg, hlen);
 
 	if (o != NULL && !SEQ_GT(get32(seg + 4), c->rcv_nxt) &&
-	    !SEQ_LT(get32(o + 2), c->ts_recent))
+	    !stale(c, get32(o + 2), now)) {
 		c->ts_recent = get32(o + 2);
+		c->ts_recent_at = now;
+	}
 }
 
 /* Record the SACK blocks.  Returns 1 if any told us something new. */
@@ -216,7 +226,7 @@ static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
 		return;
 
 	c->rcv_nxt = seq + 1; /* data on a SYN is sent again */
-	syn_options(c, seg, hlen);
+	syn_options(c, seg, hlen, now);
 	ls_tcp_pmtu_start(nif, c, now);
 	if (flags & ACK) {
 		connected(nif, c, seg, now);
@@ -267,7 +277,7 @@ static void unknown(struct ls_netif *nif, const unsigned char *src,
 	c->snd_una = ls_tcp_isn(nif, dport, src, sport, now);
 	c->snd_nxt = c->snd_una + 1;
 	c->ts_offset = ls_tcp_ts_offset(nif, dport, src, sport);
-	syn_options(c, seg, hlen);
+	syn_options(c, seg, hlen, now);
 	ls_tcp_pmtu_start(nif, c, now);
 	c->rto = LS_TCP_INIT_RTO;
 	ls_tcp_rtt_begin(c, c->snd_nxt, now);
@@ -341,10 +351,25 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			ls_tcp_send_rst(nif, src, dport, sport, get32(seg + 8),
 					0, RST, now);
 		else {
-			note_timestamp(c, seg, hlen);
+			note_timestamp(c, seg, hlen, now);
 			connected(nif, c, seg, now);
 		}
 		return;
+	}
+
+	/*
+	 * RFC 7323: once negotiated, a segment without a timestamp is
+	 * dropped, and one with an old timestamp is only acknowledged.
+	 * Resets are exempt; a SYN gets its challenge ACK below.
+	 */
+	if (c->ts_ok && !(flags & (SYN | RST))) {
+		ts = timestamp(c, seg, hlen);
+		if (ts == NULL)
+			return;
+		if (stale(c, get32(ts + 2), now)) {
+			ls_tcp_send_ack(nif, c, now);
+			return;
+		}
 	}
 
 	/* Does any part of the segment fall in our receive window? */
@@ -382,7 +407,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 	if (!(flags & ACK))
 		return;
 	/* Before any answer, which should echo it. */
-	note_timestamp(c, seg, hlen);
+	note_timestamp(c, seg, hlen, now);
 
 	/* Not a SYN, so scaled. */
 	window = (size_t)get16(seg + 14) << c->snd_shift;

@@ -227,6 +227,93 @@ static void test_probe(void)
 	CHECK(conn[0]->mss == 1460 && conn[0]->probe_size == 0);
 }
 
+/*
+ * Give stack 1 a segment from its peer, in sequence.  tsval is left out
+ * if with is 0.  Returns how many frames it answered with.
+ */
+static int inject(unsigned int flags, int with, uint32_t tsval,
+		  const char *text, ls_time_t now)
+{
+	unsigned char seg[64] = { 0 };
+	size_t hlen = with ? 32 : 20, n = strlen(text);
+
+	put16(seg, conn[1]->port);
+	put16(seg + 2, conn[1]->local_port);
+	put32(seg + 4, conn[1]->rcv_nxt);
+	put32(seg + 8, conn[1]->snd_nxt);
+	seg[12] = (unsigned char)((hlen / 4) << 4);
+	seg[13] = (unsigned char)flags;
+	put16(seg + 14, 1000);
+	if (with) {
+		seg[20] = seg[21] = 1;
+		seg[22] = 8;
+		seg[23] = 10;
+		put32(seg + 24, tsval);
+	}
+	memcpy(seg + hlen, text, n);
+	put16(seg + 16,
+	      ls_checksum_pseudo(nif[0].ip, nif[1].ip, 6, seg, hlen + n));
+	count[0] = 0;
+	ls_tcp_input(&nif[1], nif[0].ip, seg, hlen + n, now);
+	return count[0];
+}
+
+static void test_paws(void)
+{
+	uint32_t recent;
+
+	open_pair(1);
+	got_len = 0;
+	conn[1]->ts_recent = 5000;
+	/* An old duplicate, in window: acknowledged and dropped. */
+	CHECK(inject(ACK, 1, 4999, "old", 10) == 1);
+	CHECK(got_len == 0 && conn[1]->ts_recent == 5000);
+	/* No timestamp: dropped without an answer. */
+	CHECK(inject(ACK, 0, 0, "bare", 10) == 0);
+	CHECK(got_len == 0);
+	/* The same value and a newer one pass. */
+	inject(ACK, 1, 5000, "same", 10);
+	inject(ACK, 1, 5001, "new", 10);
+	CHECK(got_len == 7 && conn[1]->ts_recent == 5001);
+
+	/* Newer across the wrap. */
+	conn[1]->ts_recent = 0xfffffff0u;
+	inject(ACK, 1, 5, "wrap", 10);
+	CHECK(got_len == 11 && conn[1]->ts_recent == 5);
+
+	/* 24 days of silence, and the old value no longer counts. */
+	recent = conn[1]->ts_recent - 1;
+	inject(ACK, 1, recent, "x", 10 + TS_MAX_IDLE);
+	CHECK(got_len == 11);
+	inject(ACK, 1, recent, "idle", 11 + TS_MAX_IDLE);
+	CHECK(got_len == 15 && conn[1]->ts_recent == recent);
+}
+
+/* A reset needs no timestamp, or may carry an old one. */
+static void test_reset(int with)
+{
+	open_pair(1);
+	conn[1]->ts_recent = 5000;
+	inject(RST, with, 1, "", 10);
+	CHECK(conn[1]->state == LS_TCP_FREE);
+}
+
+/* Later segments overtake an earlier one with an older timestamp. */
+static void test_reorder(void)
+{
+	struct frame first;
+
+	open_pair(1);
+	got_len = 0;
+	CHECK(ls_tcp_send(&nif[0], conn[0], data, 1448, 100) == 1448);
+	first = *queued(1, 0);
+	count[1] = 0;
+	CHECK(ls_tcp_send(&nif[0], conn[0], data + 1448, 1448, 200) == 1448);
+	step(1, 0, 210);
+	ls_ether_input(&nif[1], first.data, first.len, 220);
+	CHECK(got_len == 2896 && memcmp(got, data, 2896) == 0);
+}
+
 int main(void)
 {
 	int i;
@@ -239,6 +326,10 @@ int main(void)
 	test_gaps();
 	test_rtt_after_loss();
 	test_probe();
+	test_paws();
+	test_reset(0);
+	test_reset(1);
+	test_reorder();
 	printf("%s\n",
 	       bad ? "timestamp tests failed" : "timestamp tests passed");
 	return bad != 0;

@@ -409,11 +409,13 @@ Step 2: TCP timestamps (RFC 7323)
   [x] Keep TS.Recent, updated only as RFC 7323 4.3 allows
 
 Step 3: PAWS
-  [ ] Drop segments with an older timestamp and answer with an ACK;
+  [x] Drop segments with an older timestamp and answer with an ACK;
       resets are exempt
-  [ ] Stop trusting TS.Recent after 24 days of silence
-  [ ] Unit tests: wrapped timestamps, old duplicates, reordering
-  [ ] Fuzz seeds with timestamps
+  [x] Drop segments without the option once negotiated; resets are
+      exempt
+  [x] Stop trusting TS.Recent after 24 days of silence
+  [x] Unit tests: wrapped timestamps, old duplicates, reordering
+  [x] Fuzz seeds with timestamps
 
 Release 0.10
   [ ] All tests pass with gcc and clang

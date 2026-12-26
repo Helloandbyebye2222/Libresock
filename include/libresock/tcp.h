@@ -155,8 +155,9 @@ struct ls_tcp_conn {
 	int active; /* opened by ls_tcp_connect, not a listener */
 	/* Timestamps (RFC 7323): used only if ts_ok. */
 	int ts_ok;
-	uint32_t ts_offset; /* added to our clock */
-	uint32_t ts_recent; /* the peer's value that we echo */
+	uint32_t ts_offset;	/* added to our clock */
+	uint32_t ts_recent;	/* the peer's value that we echo */
+	ls_time_t ts_recent_at; /* when it was last set */
 	/* Window scaling: the peer's shift applies only if wscale_ok. */
 	int wscale_ok;
 	unsigned int snd_shift;

@@ -57,9 +57,10 @@ Limitations
     such destinations, and a larger one is probed for after 10 minutes
     (simplified RFC 4821), only while enough data is being sent.
   - Congestion control is RFC 5681 with NewReno and limited transmit.
-    Windows are scaled and timestamps used (RFC 7323), but old
-    timestamps are not yet rejected, so there is no protection against
-    wrapped sequence numbers (PAWS).  The
+    Windows are scaled, and timestamps protect against wrapped sequence
+    numbers (RFC 7323).  Once timestamps are agreed, segments without
+    them are dropped, and a peer that does not use them gets no such
+    protection.  The
     retransmission timeout follows
     RFC 6298, but with a 200 ms floor.
   - At most 8 separate out-of-order ranges are kept per TCP connection.
