@@ -176,10 +176,10 @@ Step 3: Test
   [x] Done when: a large transfer over a small-MTU route completes
 
 Release 0.05
-  [ ] All tests pass with gcc and clang
-  [ ] Run the tests under AddressSanitizer
-  [ ] Update README
-  [ ] Tag version 0.05
+  [x] All tests pass with gcc and clang
+  [x] Run the tests under AddressSanitizer
+  [x] Update README
+  [x] Tag version 0.05
 
 Not in 0.05
   Remembering path MTUs, probing for a larger MTU, black hole

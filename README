@@ -1,4 +1,4 @@
-libresock 0.04
+libresock 0.05
 ==============
 
 A free TCP/IP stack that runs in Linux userspace over a TAP device.
@@ -6,7 +6,7 @@ Written in GNU C89.  Author: Alexander.
 
 Status
 ------
-Version 0.04.  libresockd answers on 10.0.0.2:
+Version 0.05.  libresockd answers on 10.0.0.2:
 
   ARP, ping
   UDP port 7    echo
@@ -28,8 +28,10 @@ Limitations
     is an error, pending lookups cannot be cancelled, and failed lookups
     are not cached.
   - TCP does not support simultaneous open.
-  - No path MTU discovery: large segments can stall on a path with an
-    MTU below 1500.
+  - Path MTU discovery (RFC 1191) is for TCP only and relies on ICMP:
+    if a firewall drops those messages, large segments stall.  The MSS
+    never goes below 536 and is not raised again, and nothing is
+    remembered between connections.
   - Congestion control is RFC 5681 with NewReno and limited transmit.
     There is no window scaling.  The retransmission timeout follows
     RFC 6298, but with a 200 ms floor.
@@ -116,6 +118,8 @@ try again.
 
 To undo, repeat the iptables commands with -D in place of -A, and set
 net.ipv4.ip_forward back to its old value.
+
+To send a lot of data to the -c peer and then close, add -s BYTES.
 
 To simulate a bad network, drop 5 percent of all frames:
 
