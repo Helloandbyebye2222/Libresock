@@ -21,12 +21,45 @@ void ls_tcp_cc_init(struct ls_tcp_conn *c)
 	/* One segment only, if our SYN had to be sent again. */
 	c->cwnd = c->syn_tx > 1 ? c->mss : initial_window(c);
 	c->ssthresh = CWND_MAX;
+	c->recovery = LS_TCP_REC_NONE;
+	c->recover = c->snd_una;
+}
+
+/* Half of what was in flight, but at least two segments (equation 4). */
+static unsigned int half_flight(const struct ls_tcp_conn *c)
+{
+	unsigned int flight = (unsigned int)(c->snd_nxt - c->snd_una);
+
+	return flight / 2 > 2 * c->mss ? flight / 2 : 2 * c->mss;
+}
+
+/* The retransmission timer expired with data or a FIN outstanding. */
+void ls_tcp_cc_timeout(struct ls_tcp_conn *c)
+{
+	/* Only the first timeout of a segment says something new. */
+	if (c->retries == 1)
+		c->ssthresh = half_flight(c);
+	c->cwnd = c->mss;
+	c->recovery = LS_TCP_REC_TIMEOUT;
+	c->recover = c->snd_nxt;
+	c->dupacks = 0;
 }
 
 /* snd_una advanced by acked bytes. */
-void ls_tcp_cc_ack(struct ls_tcp_conn *c, unsigned int acked)
+int ls_tcp_cc_ack(struct ls_tcp_conn *c, unsigned int acked)
 {
 	unsigned int add;
+	int again = 0;
+
+	if (c->recovery == LS_TCP_REC_NONE) {
+		/* Keep up, so that old values never wrap round. */
+		if (SEQ_GT(c->snd_una, c->recover))
+			c->recover = c->snd_una;
+	} else if (SEQ_LT(c->snd_una, c->recover)) {
+		again = 1;	/* partial ACK: the next one is lost too */
+	} else {
+		c->recovery = LS_TCP_REC_NONE;
+	}
 
 	if (c->cwnd < c->ssthresh) {	/* slow start */
 		add = acked < c->mss ? acked : c->mss;
@@ -38,6 +71,7 @@ void ls_tcp_cc_ack(struct ls_tcp_conn *c, unsigned int acked)
 	c->cwnd += add;
 	if (c->cwnd > CWND_MAX)
 		c->cwnd = CWND_MAX;
+	return again;
 }
 
 /*

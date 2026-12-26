@@ -297,13 +297,14 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			c->timer = now;
 			c->retries = 0;
 			c->dupacks = 0;
-			ls_tcp_cc_ack(c, (unsigned int)freed);
 			ls_tcp_rtt_end(c, now);
+			if (ls_tcp_cc_ack(c, (unsigned int)freed))
+				ls_tcp_retransmit(nif, c, now);
 		} else if (ack == c->snd_una && dlen == 0 && !fin &&
 			   window == c->snd_wnd && c->snd_una != c->snd_nxt) {
 			/* Three duplicates: a segment was probably lost. */
 			if (++c->dupacks == 3 && window != 0)
-				ls_tcp_retransmit(nif, c, 0, now);
+				ls_tcp_retransmit(nif, c, now);
 		}
 		if (!SEQ_LT(ack, c->snd_una) &&
 		    (SEQ_LT(c->snd_wl1, seq) ||

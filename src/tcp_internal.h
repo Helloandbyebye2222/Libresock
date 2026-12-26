@@ -21,6 +21,9 @@
 #define SEQ_GT(a, b)  SEQ_LT(b, a)
 
 #define PSEUDO_LEN 12
+
+#define LS_TCP_REC_NONE    0
+#define LS_TCP_REC_TIMEOUT 1
 #define MAX_SEG    (LS_ETH_MTU - LS_IP_HDR_LEN)
 
 uint32_t ls_tcp_isn(const struct ls_netif *nif, unsigned int lport,
@@ -46,12 +49,14 @@ void ls_tcp_send_synack(struct ls_netif *nif, struct ls_tcp_conn *c,
 void ls_tcp_send_syn(struct ls_netif *nif, struct ls_tcp_conn *c,
 		     ls_time_t now);
 void ls_tcp_cc_init(struct ls_tcp_conn *c);
-void ls_tcp_cc_ack(struct ls_tcp_conn *c, unsigned int acked);
+/* Returns 1 if the oldest unacknowledged segment should be sent again. */
+int ls_tcp_cc_ack(struct ls_tcp_conn *c, unsigned int acked);
+void ls_tcp_cc_timeout(struct ls_tcp_conn *c);
 void ls_tcp_cc_idle(struct ls_tcp_conn *c, ls_time_t now);
 void ls_tcp_rtt_begin(struct ls_tcp_conn *c, uint32_t end, ls_time_t now);
 void ls_tcp_rtt_end(struct ls_tcp_conn *c, ls_time_t now);
 void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now);
 void ls_tcp_retransmit(struct ls_netif *nif, struct ls_tcp_conn *c,
-		       int all, ls_time_t now);
+		       ls_time_t now);
 
 #endif

@@ -202,11 +202,11 @@ void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 	}
 }
 
-/* Send unacknowledged data again: all of it, or just the first segment. */
+/* Send the oldest unacknowledged segment again, or probe a shut window. */
 void ls_tcp_retransmit(struct ls_netif *nif, struct ls_tcp_conn *c,
-		       int all, ls_time_t now)
+		       ls_time_t now)
 {
-	size_t off, n, flight;
+	size_t n, flight;
 
 	c->timer = now;
 	c->rtt_timing = 0;	/* Karn: an answer would be ambiguous */
@@ -219,17 +219,13 @@ void ls_tcp_retransmit(struct ls_netif *nif, struct ls_tcp_conn *c,
 		return;
 	}
 	flight = in_flight(c);
-	for (off = 0; off < flight; off += n) {
-		n = flight - off < c->mss ? flight - off : c->mss;
-		segment(nif, c, c->snd_una + (uint32_t)off, ACK | PSH,
-			c->sndbuf + off, n, now);
-		if (!all)
-			return;
-	}
-	if (c->fin_sent) {
-		segment(nif, c, c->snd_una + (uint32_t)flight, FIN | ACK,
-			NULL, 0, now);
-	} else if (flight == 0 && c->snd_len > 0) {
+	if (flight > 0) {
+		n = flight < c->mss ? flight : c->mss;
+		c->last_send = now;
+		segment(nif, c, c->snd_una, ACK | PSH, c->sndbuf, n, now);
+	} else if (c->fin_sent) {
+		segment(nif, c, c->snd_una, FIN | ACK, NULL, 0, now);
+	} else if (c->snd_len > 0) {
 		/* The peer's window is shut: probe it with one byte. */
 		segment(nif, c, c->snd_nxt, ACK | PSH, c->sndbuf, 1, now);
 		c->snd_nxt++;

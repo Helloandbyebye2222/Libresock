@@ -199,6 +199,43 @@ static void test_window(void)
 	CHECK(conn->cwnd == 536);
 }
 
+static void test_timeout(void)
+{
+	uint32_t n;
+
+	n = open_full();
+	sent_count = 0;
+	ls_tcp_tick(&nif, 10 + LS_TCP_MIN_RTO);
+	CHECK(sent_count == 1 && S_SEQ == n);
+	CHECK(conn->cwnd == 536 && conn->ssthresh == 4 * 536 / 2);
+
+	/* The same segment again: ssthresh stays. */
+	conn->snd_nxt += 4000;
+	ls_tcp_tick(&nif, 10000);
+	CHECK(conn->ssthresh == 4 * 536 / 2);
+	conn->snd_nxt -= 4000;
+	conn->recover = conn->snd_nxt;
+
+	/* Each partial ACK brings the next lost segment. */
+	ack_to(n + 536, 10001);
+	CHECK(sent_count == 1 && S_SEQ == n + 536);
+	ack_to(n + 4 * 536, 10002);
+	CHECK(conn->recovery == 0);
+
+	/* A shut window is not congestion. */
+	n = open_full();
+	window = 0;
+	ack_to(n + 4 * 536, 20);
+	conn->snd_wnd = 0;
+	{
+		unsigned int w = conn->cwnd;
+
+		ls_tcp_tick(&nif, 100000);
+		ls_tcp_tick(&nif, 200000);
+		CHECK(conn->cwnd == w);
+	}
+}
+
 int main(void)
 {
 	uint32_t n;
@@ -509,8 +546,10 @@ int main(void)
 		ls_tcp_tick(&nif, 10 + LS_TCP_MIN_RTO - 1);
 		CHECK(sent_count == 0);
 		ls_tcp_tick(&nif, 10 + LS_TCP_MIN_RTO);
-		CHECK(sent_count == 2 && conn->snd_nxt == n + 1000);
+		CHECK(sent_count == 1 && S_SEQ == n && conn->cwnd == 536);
+		sent_count = 0;
 		feed(9, 1011, n + 536, ACK, 0, 0, 12);	/* partial ACK */
+		CHECK(sent_count == 1 && S_SEQ == n + 536);
 		CHECK(conn->snd_len == 464 && conn->snd_una == n + 536);
 		CHECK(memcmp(conn->sndbuf, big + 536, 464) == 0);
 
@@ -563,6 +602,7 @@ int main(void)
 	}
 
 	test_window();
+	test_timeout();
 
 	printf("%s\n", bad ? "TCP tests failed" : "TCP tests passed");
 	return bad != 0;

@@ -275,6 +275,11 @@ void ls_tcp_tick(struct ls_netif *nif, ls_time_t now)
 		}
 		c->retries++;
 		c->rto = c->rto * 2 < LS_TCP_MAX_RTO ? c->rto * 2 : LS_TCP_MAX_RTO;
-		ls_tcp_retransmit(nif, c, 1, now);
+		/* An unanswered window probe is not a sign of congestion. */
+		if (c->state != LS_TCP_SYN_SENT &&
+		    c->state != LS_TCP_SYN_RCVD && c->snd_wnd != 0 &&
+		    c->snd_una != c->snd_nxt)
+			ls_tcp_cc_timeout(c);
+		ls_tcp_retransmit(nif, c, now);
 	}
 }

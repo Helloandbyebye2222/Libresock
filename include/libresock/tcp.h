@@ -101,6 +101,8 @@ struct ls_tcp_conn {
 	unsigned int cwnd, ssthresh;
 	unsigned int syn_tx;		/* times our SYN left */
 	ls_time_t last_send;		/* when data was last sent */
+	int recovery;			/* LS_TCP_REC_*: repairing a loss */
+	uint32_t recover;		/* snd_nxt when it was noticed */
 	size_t snd_len, rcv_len;	/* bytes held in the buffers */
 	int ooo_count;
 	struct ls_tcp_range ooo[LS_TCP_OOO];
