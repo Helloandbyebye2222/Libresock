@@ -95,10 +95,10 @@ Step 1: Secure sequence numbers
       earlier connections
 
 Step 2: Default gateway
-  [ ] Netmask and gateway in struct ls_netif
-  [ ] Send off-subnet packets to the gateway's MAC address
-  [ ] libresockd options and README setup for forwarding and NAT
-  [ ] Done when: "libresockd -c" connects to a host beyond tap0
+  [x] Netmask and gateway in struct ls_netif
+  [x] Send off-subnet packets to the gateway's MAC address
+  [x] libresockd options and README setup for forwarding and NAT
+  [x] Done when: "libresockd -c" connects to a host beyond tap0
 
 Step 3: Congestion control
   [ ] Slow start and congestion avoidance (RFC 5681)
