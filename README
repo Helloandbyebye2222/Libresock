@@ -24,7 +24,8 @@ Limitations
     simultaneous open.
   - No congestion control or window scaling.  The retransmission timeout
     follows RFC 6298, but with a 200 ms floor.
-  - Out-of-order TCP segments are dropped and must be sent again.
+  - At most 8 separate out-of-order ranges are kept per TCP connection,
+    and there is no selective acknowledgement (SACK).
   - Sequence numbers can be guessed.  Do not expose libresock to an
     untrusted network.
 

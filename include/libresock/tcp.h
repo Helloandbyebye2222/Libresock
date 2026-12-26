@@ -19,6 +19,7 @@
 #define LS_TCP_MSS        1460
 #define LS_TCP_WINDOW     8192	/* receive buffer */
 #define LS_TCP_SNDBUF     8192
+#define LS_TCP_OOO        8	/* separate out-of-order ranges held */
 #define LS_TCP_RETRIES    10
 /* Retransmission timeout (RFC 6298), in milliseconds. */
 #define LS_TCP_INIT_RTO   1000
@@ -69,6 +70,11 @@ struct ls_tcp_listener {
 	void *ctx;
 };
 
+/* Data received beyond a gap: sequence numbers [start, end). */
+struct ls_tcp_range {
+	uint32_t start, end;
+};
+
 struct ls_tcp_conn {
 	enum ls_tcp_state state;
 	enum ls_tcp_error error;
@@ -90,6 +96,8 @@ struct ls_tcp_conn {
 	unsigned int snd_wnd;		/* the peer's window */
 	int fin_pending, fin_sent, dupacks;
 	size_t snd_len, rcv_len;	/* bytes held in the buffers */
+	int ooo_count;
+	struct ls_tcp_range ooo[LS_TCP_OOO];
 	unsigned char sndbuf[LS_TCP_SNDBUF];	/* starts at snd_una */
 	unsigned char rcvbuf[LS_TCP_WINDOW];
 };

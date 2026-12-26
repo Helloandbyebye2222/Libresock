@@ -314,6 +314,7 @@ void ls_tcp_close(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 		c->state = LS_TCP_LAST_ACK;
 	else
 		return;
+	c->ooo_count = 0;	/* nobody will read it */
 	c->fin_pending = 1;
 	output(nif, c, now);
 }
@@ -357,12 +358,64 @@ size_t ls_tcp_recv(struct ls_netif *nif, struct ls_tcp_conn *c,
 		return 0;
 	memcpy(buf, c->rcvbuf, len);
 	c->rcv_len -= len;
-	memmove(c->rcvbuf, c->rcvbuf + len, c->rcv_len);
+	/* The whole buffer: out-of-order data lies beyond rcv_len. */
+	memmove(c->rcvbuf, c->rcvbuf + len, LS_TCP_WINDOW - len);
 	/* Tell the peer when a nearly shut window opens again. */
 	if (before < LS_TCP_MSS && before + len >= LS_TCP_MSS &&
 	    c->state != LS_TCP_CLOSE_WAIT)
 		send_ack(nif, c, now);
 	return len;
+}
+
+/*
+ * Note that [start, end) is held beyond a gap, joining ranges that touch.
+ * If the table is full the data is forgotten, and will be sent again.
+ */
+static void ooo_add(struct ls_tcp_conn *c, uint32_t start, uint32_t end)
+{
+	int i = 0;
+
+	while (i < c->ooo_count) {
+		struct ls_tcp_range *r = &c->ooo[i];
+
+		if (SEQ_GT(start, r->end) || SEQ_LT(end, r->start)) {
+			i++;
+			continue;
+		}
+		if (SEQ_LT(r->start, start))
+			start = r->start;
+		if (SEQ_GT(r->end, end))
+			end = r->end;
+		*r = c->ooo[--c->ooo_count];
+		i = 0;		/* the range grew: look again */
+	}
+	if (c->ooo_count < LS_TCP_OOO) {
+		c->ooo[c->ooo_count].start = start;
+		c->ooo[c->ooo_count].end = end;
+		c->ooo_count++;
+	}
+}
+
+/* rcv_nxt advanced: take in the held data it now reaches. */
+static void ooo_merge(struct ls_tcp_conn *c)
+{
+	int i = 0;
+
+	while (i < c->ooo_count) {
+		struct ls_tcp_range *r = &c->ooo[i];
+
+		if (SEQ_GT(r->start, c->rcv_nxt)) {
+			i++;
+			continue;
+		}
+		if (SEQ_GT(r->end, c->rcv_nxt)) {
+			/* The bytes are already in place in rcvbuf. */
+			c->rcv_len += (size_t)(r->end - c->rcv_nxt);
+			c->rcv_nxt = r->end;
+		}
+		*r = c->ooo[--c->ooo_count];
+		i = 0;
+	}
 }
 
 /* A free slot, else the oldest TIME-WAIT one, else NULL. */
@@ -700,7 +753,19 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 	}
 
 	if ((dlen > 0 || fin) && SEQ_GT(seq, c->rcv_nxt)) {
-		send_ack(nif, c, now);		/* a gap: ask again */
+		/* A gap.  Hold the data; a FIN here is sent again. */
+		size_t off = (size_t)(seq - c->rcv_nxt);
+
+		if (c->state == LS_TCP_ESTABLISHED && off < space) {
+			size_t n = dlen < space - off ? dlen : space - off;
+
+			if (n > 0) {
+				memcpy(c->rcvbuf + c->rcv_len + off,
+				       seg + hlen, n);
+				ooo_add(c, seq, seq + (uint32_t)n);
+			}
+		}
+		send_ack(nif, c, now);		/* ask for what is missing */
 	} else if ((dlen > 0 || fin) &&
 		   (c->state == LS_TCP_ESTABLISHED ||
 		    c->state == LS_TCP_FIN_WAIT_1 ||
@@ -720,6 +785,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			got_data = 1;
 		}
 		c->rcv_nxt += (uint32_t)dlen;
+		ooo_merge(c);
 		need_ack = 1;
 
 		if (fin) {

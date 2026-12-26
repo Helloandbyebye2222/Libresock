@@ -24,6 +24,7 @@ static unsigned char sent[1600];
 static int sent_count, accepts, peer_closes, closes, bad;
 static int auto_close;
 static unsigned int window = 8192;
+static int payload;
 static int datas, connects, last_error;
 static struct ls_tcp_conn *conn;
 
@@ -97,6 +98,8 @@ static void feed(unsigned int dport, uint32_t seq, uint32_t ack,
 	s[13] = (unsigned char)flags;
 	s[14] = (unsigned char)(window >> 8);
 	s[15] = (unsigned char)window;
+	for (i = 0; payload && i < (int)dlen; i++)
+		s[20 + i] = (unsigned char)(seq + i);
 	sum = ls_checksum(p, 12 + len) ^ (corrupt ? 1 : 0);
 	s[16] = (unsigned char)(sum >> 8);
 	s[17] = (unsigned char)sum;
@@ -324,6 +327,50 @@ int main(void)
 					     NULL, 0) != NULL);
 		CHECK(ls_tcp_connect(&nif, peer_ip, 4000, handler, NULL, 0) ==
 		      NULL);
+	}
+
+	/* Segments beyond a gap are kept and joined up. */
+	{
+		unsigned char got[200];
+
+		reset(1);
+		n = open_conn();
+		payload = 1;
+		feed(9, 1021, n, ACK, 10, 0, 0);
+		feed(9, 1041, n, ACK, 10, 0, 0);
+		CHECK(S_ACK == 1001 && conn->rcv_len == 0 && datas == 0);
+		CHECK(conn->ooo_count == 2);
+		feed(9, 1031, n, ACK, 10, 0, 0);	/* joins the two */
+		CHECK(conn->ooo_count == 1);
+		feed(9, 1001, n, ACK, 20, 0, 0);	/* fills the gap */
+		CHECK(S_ACK == 1051 && conn->rcv_len == 50 && datas == 1);
+		CHECK(conn->ooo_count == 0);
+		CHECK(ls_tcp_recv(&nif, conn, got, sizeof(got), 0) == 50);
+		for (i = 0; i < 50; i++)
+			CHECK(got[i] == (unsigned char)(1001 + i));
+
+		/* Reading must not disturb data held beyond the gap. */
+		feed(9, 1051, n, ACK, 10, 0, 0);
+		feed(9, 1071, n, ACK, 10, 0, 0);
+		CHECK(ls_tcp_recv(&nif, conn, got, 4, 0) == 4);
+		feed(9, 1061, n, ACK, 10, 0, 0);
+		CHECK(S_ACK == 1081 && conn->rcv_len == 26);
+		CHECK(ls_tcp_recv(&nif, conn, got, sizeof(got), 0) == 26);
+		for (i = 0; i < 26; i++)
+			CHECK(got[i] == (unsigned char)(1055 + i));
+
+		/* More gaps than we track: the extra one is dropped. */
+		for (i = 0; i <= LS_TCP_OOO; i++)
+			feed(9, 1101 + 20 * i, n, ACK, 10, 0, 0);
+		CHECK(conn->ooo_count == LS_TCP_OOO);
+
+		/* Nothing outside the window is stored. */
+		reset(1);
+		n = open_conn();
+		feed(9, 1001 + LS_TCP_WINDOW - 4, n, ACK, 10, 0, 0);
+		CHECK(conn->ooo_count == 1 &&
+		      conn->ooo[0].end == 1001 + LS_TCP_WINDOW);
+		payload = 0;
 	}
 
 	/* Receive, then read. */
