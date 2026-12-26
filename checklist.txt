@@ -153,3 +153,34 @@ Release 0.04
 Not in 0.04
   AAAA records, DNS over TCP, more than one server, caching of
   failed lookups, DHCP, path MTU discovery (next candidate)
+
+
+libresock 0.05 checklist
+========================
+
+Step 1: ICMP "fragmentation needed" (RFC 1191)
+  [ ] Accept type 3, code 4 and pass it to TCP
+  [ ] Match addresses, ports and an unacknowledged sequence number
+      (RFC 5927)
+  [ ] Lower the connection's MSS to the MTU minus 40, not below 536;
+      use 536 if no MTU is reported
+
+Step 2: Resend
+  [ ] Resend the oldest unacknowledged data at the new size, then the
+      rest one segment at a time
+  [ ] Leave the congestion window alone
+
+Step 3: Test
+  [ ] Unit tests: a valid message, mismatches, the floor, the resend
+  [ ] libresockd -s BYTES, to send enough data to the -c peer
+  [ ] Done when: a large transfer over a small-MTU route completes
+
+Release 0.05
+  [ ] All tests pass with gcc and clang
+  [ ] Run the tests under AddressSanitizer
+  [ ] Update README
+  [ ] Tag version 0.05
+
+Not in 0.05
+  Remembering path MTUs, probing for a larger MTU, black hole
+  detection, UDP
