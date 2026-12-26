@@ -226,7 +226,7 @@ Not in 0.06
   Black hole detection, UDP path MTU
 
 
-Black hole detection (no version yet)
+Black hole detection
 =====================================
 
   [x] After 2 timeouts in a row on a segment larger than 536, with the
