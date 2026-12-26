@@ -237,3 +237,53 @@ Black hole detection (no version yet)
   [x] Unit tests: a black hole, an outage and a small segment
   [x] Live test: the MSS recovers with "fragmentation needed" blocked
   [x] Update README
+
+
+libresock 0.07 checklist
+========================
+
+Each finished step is ticked here, then committed and pushed.
+
+Step 1: Fuzzing and CI
+  [ ] libFuzzer target for Ethernet input (ARP, IPv4, ICMP, UDP, TCP),
+      fixing up checksums and starting from an open TCP connection
+  [ ] libFuzzer target for DNS replies
+  [ ] make fuzz (needs clang)
+  [ ] GitHub Actions: gcc, clang, sanitizers, format-check and a short
+      fuzz run on every push and pull request
+  [ ] Done when: the CI run passes
+
+Step 2: Broadcast support
+  [ ] Send to 255.255.255.255 without an ARP lookup
+  [ ] While unconfigured, send from 0.0.0.0 and accept only UDP to
+      port 68
+  [ ] Unit tests
+
+Step 3: DHCP messages (src/dhcp.c)
+  [ ] Build DISCOVER and REQUEST
+  [ ] Parse OFFER, ACK and NAK with strict bounds checks
+  [ ] Read netmask, router, DNS server and lease times
+  [ ] Tests with truncated and malformed options, and a fuzz target
+
+Step 4: Lease handling
+  [ ] Retry with backoff
+  [ ] Renew and rebind before the lease expires
+  [ ] Close TCP connections if the address is lost or changes
+  [ ] ARP probe the offered address and DECLINE it if it is taken
+  [ ] Unit tests
+
+Step 5: libresockd
+  [ ] -D option to configure the stack with DHCP
+  [ ] Done when: libresockd gets a lease from dnsmasq on the TAP device
+      and answers on that address
+
+Release 0.07
+  [ ] All tests pass with gcc and clang
+  [ ] Run the tests under AddressSanitizer
+  [ ] make format-check passes
+  [ ] Update README, including black hole detection
+  [ ] Tag version 0.07
+
+Not in 0.07
+  IPv6, IP fragmentation, window scaling, SACK, ARP pending queue,
+  UDP path MTU
