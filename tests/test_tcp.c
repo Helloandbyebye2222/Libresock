@@ -554,12 +554,34 @@ static void test_black_hole(void)
 	CHECK(conn->mss == 1460 && first_len == 1460);
 	n = open_stuck(2);
 	CHECK(conn->mss == 536 && first_len == 536 && conn->cwnd == 536);
-	/* It gets through: a black hole. */
+	/* It gets through, and so does the check: it was an outage. */
 	ack_to(n + 536, 5000);
-	CHECK(conn->bh_mss == 0 && conn->probe_bad == 1460);
+	CHECK(conn->bh_mss == 0 && conn->probe_hint == 1460);
 	CHECK(ls_tcp_pmtu_mss(&nif, peer_ip, 1460) == 536);
 	ack_to(conn->snd_nxt, 5010);
-	CHECK(ls_tcp_probe_next(conn, 5010 + LS_TCP_PROBE_GAP) == 998);
+	ls_tcp_send(&nif, conn, bulk, sizeof(bulk), 5010);
+	for (i = 0; i < 8 && conn->probe_size == 0; i++) {
+		ack_to(conn->snd_una + 536, 5020);
+		ls_tcp_send(&nif, conn, bulk, sizeof(bulk), 5020);
+	}
+	CHECK(conn->probe_size == 1460);
+	ack_to(conn->probe_seq + 1460, 5030);
+	CHECK(conn->mss == 1460);
+	CHECK(ls_tcp_pmtu_mss(&nif, peer_ip, 1460) == 1460);
+
+	/* The check is lost: a black hole, so search below it. */
+	n = open_stuck(2);
+	ack_to(conn->snd_nxt, 5000);
+	ls_tcp_send(&nif, conn, bulk, sizeof(bulk), 5000);
+	for (i = 0; i < 8 && conn->probe_size == 0; i++) {
+		ack_to(conn->snd_una + 536, 5010);
+		ls_tcp_send(&nif, conn, bulk, sizeof(bulk), 5010);
+	}
+	ack_to(conn->probe_seq, 5020);
+	dupacks(conn->probe_seq, 3);
+	CHECK(conn->mss == 536 && conn->probe_bad == 1460);
+	ack_to(conn->snd_nxt, 5030);
+	CHECK(ls_tcp_probe_next(conn, 20 + LS_TCP_PROBE_GAP) == 998);
 
 	/* Nothing gets through: an outage, not the size. */
 	open_stuck(4);

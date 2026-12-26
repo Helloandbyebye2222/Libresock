@@ -182,10 +182,13 @@ void ls_tcp_bh_ack(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
 	if (c->bh_mss == 0)
 		return;
-	/* The small segment got through: probe upwards from here. */
-	c->probe_bad = c->bh_mss;
-	c->probe_hint = 0;
+	/*
+	 * The small segment got through.  An outage that just ended looks
+	 * the same, so probe the old size once, as soon as recovery ends.
+	 */
+	c->probe_bad = 0;
+	c->probe_hint = c->bh_mss;
 	c->bh_mss = 0;
 	ls_tcp_pmtu_lower(nif, c->ip, c->mss, now);
-	wait_for(c, now, LS_TCP_PROBE_GAP);
+	wait_for(c, now, 0);
 }

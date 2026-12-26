@@ -232,7 +232,7 @@ Black hole detection (no version yet)
   [x] After 2 timeouts in a row on a segment larger than 536, with the
       peer's window open, drop the MSS to 536 on trial
   [x] Small segment acknowledged: remember 536, record the old size as
-      failed and let probing search upwards
+      failed only if a probe at that size is lost too
   [x] Still no answer after 5 timeouts: restore the old MSS
   [x] Unit tests: a black hole, an outage and a small segment
   [x] Live test: the MSS recovers with "fragmentation needed" blocked

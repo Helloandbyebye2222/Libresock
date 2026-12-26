@@ -30,7 +30,8 @@ Limitations
   - TCP does not support simultaneous open.
   - Path MTU discovery (RFC 1191) is for TCP only and relies on ICMP:
     if a firewall drops those messages, two timeouts in a row make TCP
-    try 536-byte segments and probe upwards from there.  The MSS
+    try 536-byte segments, then check the old size once and, if that
+    fails too, search upwards.  The MSS
     never goes below 536.  A lowered MSS is remembered for the last 16
     such destinations, and a larger one is probed for after 10 minutes
     (simplified RFC 4821), only while enough data is being sent.
