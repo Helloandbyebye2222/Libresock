@@ -8,7 +8,7 @@
 #define LIBRESOCK_ETHER_H
 
 #include <stddef.h>
-#include <time.h>
+#include "libresock/time.h"
 
 #include "libresock/arp.h"
 #include "libresock/tcp.h"
@@ -34,7 +34,7 @@ struct ls_netif {
 	struct ls_tcp_listener tcp_listen[LS_TCP_LISTENERS];
 	struct ls_tcp_conn tcp[LS_TCP_CONNS];
 	uint32_t tcp_isn;	/* seed this randomly */
-	time_t icmp_sec;	/* rate limit for ICMP errors */
+	ls_time_t icmp_sec;	/* rate limit for ICMP errors */
 	int icmp_count;
 	unsigned int ip_id;	/* next IPv4 identification */
 };
@@ -45,9 +45,9 @@ void ls_netif_init(struct ls_netif *nif, const unsigned char *mac,
 		   int (*xmit)(void *, const unsigned char *, size_t),
 		   void *ctx);
 
-/* Handle one received frame.  now is a monotonic time in seconds. */
+/* Handle one received frame.  now is a monotonic time in milliseconds. */
 void ls_ether_input(struct ls_netif *nif, const unsigned char *frame,
-		    size_t len, time_t now);
+		    size_t len, ls_time_t now);
 
 /* Send len bytes of payload.  Returns 0, or -1 on error. */
 int ls_ether_output(struct ls_netif *nif, const unsigned char *dst,

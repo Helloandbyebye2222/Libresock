@@ -21,7 +21,7 @@ static int bad_source(const struct ls_netif *nif, const unsigned char *ip)
 }
 
 void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt,
-		 size_t len, time_t now)
+		 size_t len, ls_time_t now)
 {
 	size_t hlen, total;
 
@@ -52,7 +52,7 @@ void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt,
 
 int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
 		 unsigned int proto, const unsigned char *payload,
-		 size_t len, time_t now)
+		 size_t len, ls_time_t now)
 {
 	unsigned char pkt[LS_ETH_MTU];
 	const unsigned char *mac;

@@ -16,7 +16,7 @@
 #define ICMP_HDR_LEN      8
 
 void ls_icmp_input(struct ls_netif *nif, const unsigned char *src,
-		   const unsigned char *msg, size_t len, time_t now)
+		   const unsigned char *msg, size_t len, ls_time_t now)
 {
 	unsigned char reply[LS_ETH_MTU - LS_IP_HDR_LEN];
 	unsigned int sum;
@@ -40,7 +40,7 @@ void ls_icmp_input(struct ls_netif *nif, const unsigned char *src,
 }
 
 void ls_icmp_port_unreachable(struct ls_netif *nif, const unsigned char *orig,
-			      size_t len, time_t now)
+			      size_t len, ls_time_t now)
 {
 	/* header, then the original IP header and 8 bytes of its payload */
 	unsigned char msg[ICMP_HDR_LEN + 60 + 8];
@@ -49,8 +49,8 @@ void ls_icmp_port_unreachable(struct ls_netif *nif, const unsigned char *orig,
 
 	if (quote > len)
 		quote = len;
-	if (now != nif->icmp_sec) {
-		nif->icmp_sec = now;
+	if (now / 1000 != nif->icmp_sec) {
+		nif->icmp_sec = now / 1000;
 		nif->icmp_count = 0;
 	}
 	if (nif->icmp_count >= 10)

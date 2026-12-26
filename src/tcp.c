@@ -58,7 +58,7 @@ static void emit_data(struct ls_netif *nif, const unsigned char *dst,
 		      unsigned int sport, unsigned int dport,
 		      uint32_t seq, uint32_t ack, unsigned int flags,
 		      size_t window, const unsigned char *data, size_t dlen,
-		      time_t now)
+		      ls_time_t now)
 {
 	unsigned char seg[LS_TCP_HDR_LEN + LS_TCP_MSS];
 	size_t len = LS_TCP_HDR_LEN;
@@ -95,27 +95,27 @@ static void emit_data(struct ls_netif *nif, const unsigned char *dst,
 static void send_rst(struct ls_netif *nif, const unsigned char *dst,
 		     unsigned int sport, unsigned int dport,
 		     uint32_t seq, uint32_t ack, unsigned int flags,
-		     time_t now)
+		     ls_time_t now)
 {
 	emit_data(nif, dst, sport, dport, seq, ack, flags, 0, NULL, 0, now);
 }
 
 static void segment(struct ls_netif *nif, const struct ls_tcp_conn *c,
 		    uint32_t seq, unsigned int flags,
-		    const unsigned char *data, size_t dlen, time_t now)
+		    const unsigned char *data, size_t dlen, ls_time_t now)
 {
 	emit_data(nif, c->ip, c->local_port, c->port, seq, c->rcv_nxt, flags,
 		  LS_TCP_WINDOW - c->rcv_len, data, dlen, now);
 }
 
 static void send_ack(struct ls_netif *nif, const struct ls_tcp_conn *c,
-		     time_t now)
+		     ls_time_t now)
 {
 	segment(nif, c, c->snd_nxt, ACK, NULL, 0, now);
 }
 
 static void send_synack(struct ls_netif *nif, struct ls_tcp_conn *c,
-			time_t now)
+			ls_time_t now)
 {
 	c->timer = now;
 	segment(nif, c, c->snd_una, SYN | ACK, NULL, 0, now);
@@ -127,8 +127,44 @@ static size_t in_flight(const struct ls_tcp_conn *c)
 	return (size_t)(c->snd_nxt - c->snd_una) - (c->fin_sent ? 1 : 0);
 }
 
+/* Time one segment at a time, from its first transmission only. */
+static void rtt_begin(struct ls_tcp_conn *c, uint32_t end, ls_time_t now)
+{
+	if (c->rtt_timing)
+		return;
+	c->rtt_timing = 1;
+	c->rtt_seq = end;
+	c->rtt_start = now;
+}
+
+/* snd_una advanced: finish a measurement and update the timeout. */
+static void rtt_end(struct ls_tcp_conn *c, ls_time_t now)
+{
+	unsigned int r, delta, rto;
+
+	if (!c->rtt_timing || SEQ_LT(c->snd_una, c->rtt_seq))
+		return;
+	c->rtt_timing = 0;
+	/* At least 1 ms, so that srtt == 0 can mean "no sample". */
+	r = now > c->rtt_start ? (unsigned int)(now - c->rtt_start) : 1;
+	if (c->srtt == 0) {
+		c->srtt = r;
+		c->rttvar = r / 2;
+	} else {
+		delta = c->srtt > r ? c->srtt - r : r - c->srtt;
+		c->rttvar = (3 * c->rttvar + delta) / 4;
+		c->srtt = (7 * c->srtt + r) / 8;
+	}
+	rto = c->srtt + (c->rttvar ? 4 * c->rttvar : 1);
+	if (rto < LS_TCP_MIN_RTO)
+		rto = LS_TCP_MIN_RTO;
+	if (rto > LS_TCP_MAX_RTO)
+		rto = LS_TCP_MAX_RTO;
+	c->rto = rto;
+}
+
 /* Send as much new data, and then the FIN, as the peer allows. */
-static void output(struct ls_netif *nif, struct ls_tcp_conn *c, time_t now)
+static void output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
 	size_t off, n;
 	int idle;
@@ -147,6 +183,7 @@ static void output(struct ls_netif *nif, struct ls_tcp_conn *c, time_t now)
 			n = c->mss;
 		segment(nif, c, c->snd_nxt, ACK | PSH, c->sndbuf + off, n, now);
 		c->snd_nxt += (uint32_t)n;
+		rtt_begin(c, c->snd_nxt, now);
 	}
 	if (c->fin_pending && in_flight(c) == c->snd_len) {
 		segment(nif, c, c->snd_nxt, FIN | ACK, NULL, 0, now);
@@ -162,11 +199,12 @@ static void output(struct ls_netif *nif, struct ls_tcp_conn *c, time_t now)
 
 /* Send unacknowledged data again: all of it, or just the first segment. */
 static void retransmit(struct ls_netif *nif, struct ls_tcp_conn *c,
-		       int all, time_t now)
+		       int all, ls_time_t now)
 {
 	size_t off, n, flight;
 
 	c->timer = now;
+	c->rtt_timing = 0;	/* Karn: an answer would be ambiguous */
 	if (c->state == LS_TCP_SYN_RCVD) {
 		send_synack(nif, c, now);
 		return;
@@ -191,7 +229,7 @@ static void retransmit(struct ls_netif *nif, struct ls_tcp_conn *c,
 
 /* Report CLOSED, once.  The handler is only set after ACCEPT is due. */
 static void report_closed(struct ls_netif *nif, struct ls_tcp_conn *c,
-			  time_t now)
+			  ls_time_t now)
 {
 	ls_tcp_handler handler = c->handler;
 
@@ -200,7 +238,7 @@ static void report_closed(struct ls_netif *nif, struct ls_tcp_conn *c,
 		handler(nif, c, LS_TCP_CLOSED, now, c->ctx);
 }
 
-static void destroy(struct ls_netif *nif, struct ls_tcp_conn *c, time_t now)
+static void destroy(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
 	if (c->state == LS_TCP_SYN_RCVD)
 		c->handler = NULL;	/* the application never saw it */
@@ -209,7 +247,7 @@ static void destroy(struct ls_netif *nif, struct ls_tcp_conn *c, time_t now)
 }
 
 static void enter_time_wait(struct ls_netif *nif, struct ls_tcp_conn *c,
-			    time_t now)
+			    ls_time_t now)
 {
 	c->state = LS_TCP_TIME_WAIT;
 	c->timer = now;
@@ -244,7 +282,7 @@ int ls_tcp_listen(struct ls_netif *nif, unsigned int port,
 	return 0;
 }
 
-void ls_tcp_close(struct ls_netif *nif, struct ls_tcp_conn *c, time_t now)
+void ls_tcp_close(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
 	if (c->state == LS_TCP_ESTABLISHED)
 		c->state = LS_TCP_FIN_WAIT_1;
@@ -264,7 +302,7 @@ size_t ls_tcp_send_space(const struct ls_tcp_conn *c)
 }
 
 size_t ls_tcp_send(struct ls_netif *nif, struct ls_tcp_conn *c,
-		   const unsigned char *data, size_t len, time_t now)
+		   const unsigned char *data, size_t len, ls_time_t now)
 {
 	size_t space = ls_tcp_send_space(c);
 
@@ -283,7 +321,7 @@ size_t ls_tcp_send(struct ls_netif *nif, struct ls_tcp_conn *c,
 }
 
 size_t ls_tcp_recv(struct ls_netif *nif, struct ls_tcp_conn *c,
-		   unsigned char *buf, size_t len, time_t now)
+		   unsigned char *buf, size_t len, ls_time_t now)
 {
 	size_t before = LS_TCP_WINDOW - c->rcv_len;
 
@@ -348,7 +386,7 @@ static unsigned int parse_mss(const unsigned char *seg, size_t hlen)
 /* A segment that belongs to no connection. */
 static void unknown(struct ls_netif *nif, const unsigned char *src,
 		    const unsigned char *seg, size_t hlen, size_t dlen,
-		    time_t now)
+		    ls_time_t now)
 {
 	unsigned int sport = ((unsigned int)seg[0] << 8) | seg[1];
 	unsigned int dport = ((unsigned int)seg[2] << 8) | seg[3];
@@ -384,13 +422,15 @@ static void unknown(struct ls_netif *nif, const unsigned char *src,
 	c->snd_una = nif->tcp_isn;
 	c->snd_nxt = c->snd_una + 1;
 	c->mss = parse_mss(seg, hlen);
+	c->rto = LS_TCP_INIT_RTO;
+	rtt_begin(c, c->snd_nxt, now);
 	c->handler = l->handler;
 	c->ctx = l->ctx;
 	send_synack(nif, c, now);
 }
 
 void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
-		  const unsigned char *seg, size_t len, time_t now)
+		  const unsigned char *seg, size_t len, ls_time_t now)
 {
 	struct ls_tcp_conn *c = NULL;
 	unsigned int sport, dport, flags;
@@ -431,6 +471,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 	/* Our SYN-ACK was lost and the peer repeated its SYN. */
 	if (c->state == LS_TCP_SYN_RCVD && (flags & (SYN | ACK | RST)) == SYN &&
 	    seq + 1 == c->rcv_nxt) {
+		c->rtt_timing = 0;
 		send_synack(nif, c, now);
 		return;
 	}
@@ -478,6 +519,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 		c->snd_wl1 = seq;
 		c->snd_wl2 = ack;
 		c->retries = 0;
+		rtt_end(c, now);
 		c->handler(nif, c, LS_TCP_ACCEPT, now, c->ctx);
 	} else {
 		if (SEQ_GT(ack, c->snd_nxt)) {
@@ -494,6 +536,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			c->timer = now;
 			c->retries = 0;
 			c->dupacks = 0;
+			rtt_end(c, now);
 		} else if (ack == c->snd_una && dlen == 0 && !fin &&
 			   window == c->snd_wnd && c->snd_una != c->snd_nxt) {
 			/* Three duplicates: a segment was probably lost. */
@@ -574,13 +617,12 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 	output(nif, c, now);
 }
 
-void ls_tcp_tick(struct ls_netif *nif, time_t now)
+void ls_tcp_tick(struct ls_netif *nif, ls_time_t now)
 {
 	int i;
 
 	for (i = 0; i < LS_TCP_CONNS; i++) {
 		struct ls_tcp_conn *c = &nif->tcp[i];
-		int backoff;
 
 		if (c->state == LS_TCP_FREE)
 			continue;
@@ -592,17 +634,14 @@ void ls_tcp_tick(struct ls_netif *nif, time_t now)
 		}
 		if (c->snd_una == c->snd_nxt && c->snd_len == 0)
 			continue;
-		backoff = 1 << c->retries;
-		if (backoff > LS_TCP_MAX_BACKOFF)
-			backoff = LS_TCP_MAX_BACKOFF;
-		/* +1 because the clock only counts whole seconds. */
-		if (now - c->timer < backoff + 1)
+		if (now - c->timer < c->rto)
 			continue;
 		if (c->retries >= LS_TCP_RETRIES) {
 			destroy(nif, c, now);
 			continue;
 		}
 		c->retries++;
+		c->rto = c->rto * 2 < LS_TCP_MAX_RTO ? c->rto * 2 : LS_TCP_MAX_RTO;
 		retransmit(nif, c, 1, now);
 	}
 }

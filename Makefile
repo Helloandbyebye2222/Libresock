@@ -15,7 +15,7 @@ HEADERS  = include/libresock/tap.h include/libresock/dump.h \
 	  include/libresock/ether.h include/libresock/arp.h \
 	  include/libresock/checksum.h include/libresock/ip.h \
 	  include/libresock/icmp.h include/libresock/udp.h \
-	  include/libresock/tcp.h
+	  include/libresock/tcp.h include/libresock/time.h
 
 all: $(LIB) $(DAEMON)
 

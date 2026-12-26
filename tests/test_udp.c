@@ -28,7 +28,7 @@ static int fake_xmit(void *ctx, const unsigned char *frame, size_t len)
 }
 
 static void handler(struct ls_netif *nif, const struct ls_udp_peer *peer,
-		    const unsigned char *data, size_t len, time_t now,
+		    const unsigned char *data, size_t len, ls_time_t now,
 		    void *ctx)
 {
 	(void)nif; (void)data; (void)now; (void)ctx;

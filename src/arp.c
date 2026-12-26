@@ -16,7 +16,7 @@
 #define ARP_REQUEST 1
 #define ARP_REPLY   2
 
-static int expired(const struct ls_arp_entry *e, time_t now)
+static int expired(const struct ls_arp_entry *e, ls_time_t now)
 {
 	return now - e->updated >= LS_ARP_TTL;
 }
@@ -33,7 +33,7 @@ static struct ls_arp_entry *find(struct ls_arp_cache *c,
 }
 
 /* A free or expired slot, otherwise the least recently updated one. */
-static struct ls_arp_entry *victim(struct ls_arp_cache *c, time_t now)
+static struct ls_arp_entry *victim(struct ls_arp_cache *c, ls_time_t now)
 {
 	struct ls_arp_entry *old = &c->entry[0];
 	int i;
@@ -48,7 +48,7 @@ static struct ls_arp_entry *victim(struct ls_arp_cache *c, time_t now)
 }
 
 const unsigned char *ls_arp_lookup(const struct ls_arp_cache *cache,
-				   const unsigned char *ip, time_t now)
+				   const unsigned char *ip, ls_time_t now)
 {
 	int i;
 
@@ -75,7 +75,7 @@ void ls_arp_request(struct ls_netif *nif, const unsigned char *ip)
 }
 
 void ls_arp_input(struct ls_netif *nif, const unsigned char *pkt,
-		  size_t len, time_t now)
+		  size_t len, ls_time_t now)
 {
 	/* Ethernet, IPv4, address lengths 6 and 4 */
 	static const unsigned char fixed[6] = { 0, 1, 8, 0, 6, 4 };

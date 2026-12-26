@@ -39,7 +39,7 @@ static int fake_xmit(void *ctx, const unsigned char *frame, size_t len)
 }
 
 static void handler(struct ls_netif *n, struct ls_tcp_conn *c,
-		    enum ls_tcp_event e, time_t now, void *ctx)
+		    enum ls_tcp_event e, ls_time_t now, void *ctx)
 {
 	(void)ctx;
 	if (e == LS_TCP_ACCEPT) {
@@ -68,7 +68,7 @@ static uint32_t get32(const unsigned char *p)
 #define S_ACK   get32(sent + 42)
 
 static void feed(unsigned int dport, uint32_t seq, uint32_t ack,
-		 unsigned int flags, size_t dlen, int corrupt, time_t now)
+		 unsigned int flags, size_t dlen, int corrupt, ls_time_t now)
 {
 	unsigned char p[12 + 20 + 100];
 	unsigned char *s = p + 12, *copy;
@@ -192,9 +192,9 @@ int main(void)
 	sent_count = 0;
 	feed(9, 1001, n + 1, FIN | ACK, 0, 0, 30);	/* FIN again */
 	CHECK(sent_count == 1 && S_ACK == 1002);
-	ls_tcp_tick(&nif, 89);
+	ls_tcp_tick(&nif, 30 + LS_TCP_LINGER - 1);
 	CHECK(conn->state == LS_TCP_TIME_WAIT);
-	ls_tcp_tick(&nif, 90);
+	ls_tcp_tick(&nif, 30 + LS_TCP_LINGER);
 	CHECK(conn->state == LS_TCP_FREE && closes == 1);
 
 	/* Simultaneous close. */
@@ -225,10 +225,34 @@ int main(void)
 	reset(1);
 	feed(9, 1000, 0, SYN, 0, 0, 0);
 	sent_count = 0;
-	for (i = 1; i < 200; i++)
-		ls_tcp_tick(&nif, i);
+	for (i = 1; i < 2000; i++)
+		ls_tcp_tick(&nif, i * 100);
 	CHECK(sent_count == LS_TCP_RETRIES && closes == 0);
 	CHECK(nif.tcp[0].state == LS_TCP_FREE);
+
+	/* The timeout follows the measured round trip (RFC 6298). */
+	{
+		static const unsigned char data[10];
+
+		reset(1);
+		feed(9, 1000, 0, SYN, 0, 0, 0);
+		n = S_SEQ + 1;
+		CHECK(nif.tcp[0].rto == LS_TCP_INIT_RTO);
+		feed(9, 1001, n, ACK, 0, 0, 400);
+		CHECK(conn->srtt == 400 && conn->rttvar == 200);
+		CHECK(conn->rto == 1200);
+		ls_tcp_send(&nif, conn, data, 10, 1000);
+		feed(9, 1001, n + 10, ACK, 0, 0, 1080);
+		CHECK(conn->srtt == 360 && conn->rttvar == 230);
+		CHECK(conn->rto == 1280);
+
+		/* A timeout doubles it, and Karn's rule skips the sample. */
+		ls_tcp_send(&nif, conn, data, 10, 2000);
+		ls_tcp_tick(&nif, 3280);
+		CHECK(conn->rto == 2560);
+		feed(9, 1001, n + 20, ACK, 0, 0, 3300);
+		CHECK(conn->srtt == 360 && conn->rto == 2560);
+	}
 
 	/* Receive, then read. */
 	{
@@ -250,9 +274,9 @@ int main(void)
 		CHECK(sent_count == 2 && conn->snd_nxt == n + 1000);
 		CHECK(S_SEQ == n + 536 && memcmp(sent + 54, big + 536, 464) == 0);
 		sent_count = 0;
-		ls_tcp_tick(&nif, 11);
+		ls_tcp_tick(&nif, 10 + LS_TCP_MIN_RTO - 1);
 		CHECK(sent_count == 0);
-		ls_tcp_tick(&nif, 12);
+		ls_tcp_tick(&nif, 10 + LS_TCP_MIN_RTO);
 		CHECK(sent_count == 2 && conn->snd_nxt == n + 1000);
 		feed(9, 1011, n + 536, ACK, 0, 0, 12);	/* partial ACK */
 		CHECK(conn->snd_len == 464 && conn->snd_una == n + 536);
@@ -285,12 +309,12 @@ int main(void)
 		      LS_TCP_SNDBUF);
 		CHECK(sent_count == 0);
 		for (i = 1; i < 500; i++) {
-			ls_tcp_tick(&nif, i);
-			feed(9, 1001, n, ACK, 0, 0, i);
+			ls_tcp_tick(&nif, i * 1000);
+			feed(9, 1001, n, ACK, 0, 0, i * 1000);
 		}
 		CHECK(sent_count > 5 && conn->state == LS_TCP_ESTABLISHED);
 		window = 8192;
-		feed(9, 1001, n + 1, ACK, 0, 0, 500);
+		feed(9, 1001, n + 1, ACK, 0, 0, 500000);
 		CHECK(conn->snd_nxt == n + LS_TCP_SNDBUF);
 
 		/* A full receive buffer shuts our window. */

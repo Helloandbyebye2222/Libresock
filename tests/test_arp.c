@@ -41,7 +41,7 @@ static const unsigned char request[42] = {
 
 /* Use an exact-size heap copy so AddressSanitizer catches over-reads. */
 static void feed(struct ls_netif *nif, const unsigned char *f, size_t len,
-		 time_t now)
+		 ls_time_t now)
 {
 	unsigned char *copy = malloc(len ? len : 1);
 

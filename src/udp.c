@@ -66,7 +66,7 @@ void ls_udp_unbind(struct ls_netif *nif, unsigned int port)
 
 int ls_udp_send(struct ls_netif *nif, const unsigned char *dst,
 		unsigned int src_port, unsigned int dst_port,
-		const unsigned char *data, size_t len, time_t now)
+		const unsigned char *data, size_t len, ls_time_t now)
 {
 	unsigned char seg[LS_UDP_HDR_LEN + LS_UDP_MAX_DATA];
 	size_t total = LS_UDP_HDR_LEN + len;
@@ -97,7 +97,7 @@ int ls_udp_send(struct ls_netif *nif, const unsigned char *dst,
 }
 
 int ls_udp_input(struct ls_netif *nif, const unsigned char *src,
-		  const unsigned char *seg, size_t len, time_t now)
+		  const unsigned char *seg, size_t len, ls_time_t now)
 {
 	struct ls_udp_peer peer;
 	struct ls_udp_port *p;

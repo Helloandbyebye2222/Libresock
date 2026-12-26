@@ -41,7 +41,7 @@ static int tap_xmit(void *ctx, const unsigned char *frame, size_t len)
 #define DISCARD_PORT 9	/* RFC 863 */
 
 static void udp_echo(struct ls_netif *nif, const struct ls_udp_peer *peer,
-		     const unsigned char *data, size_t len, time_t now,
+		     const unsigned char *data, size_t len, ls_time_t now,
 		     void *ctx)
 {
 	(void)ctx;
@@ -61,7 +61,7 @@ static void tcp_log(const struct ls_tcp_conn *c, const char *what)
 
 /* Echo (port 7, RFC 862) or discard (port 9, RFC 863). */
 static void tcp_service(struct ls_netif *nif, struct ls_tcp_conn *c,
-			enum ls_tcp_event event, time_t now, void *ctx)
+			enum ls_tcp_event event, ls_time_t now, void *ctx)
 {
 	unsigned char data[1024];
 	int echo = c->local_port == ECHO_PORT;
@@ -156,12 +156,13 @@ int main(int argc, char **argv)
 
 	for (;;) {
 		struct pollfd p;
+		ls_time_t now;
 		int ready;
 
 		p.fd = fd;
 		p.events = POLLIN;
 		p.revents = 0;
-		ready = poll(&p, 1, 500);
+		ready = poll(&p, 1, 50);
 		if (ready < 0 && errno != EINTR) {
 			perror("libresockd: poll");
 			break;
@@ -170,6 +171,8 @@ int main(int argc, char **argv)
 			perror("libresockd: clock_gettime");
 			break;
 		}
+		now = (ls_time_t)ts.tv_sec * 1000 +
+		      (ls_time_t)(ts.tv_nsec / 1000000);
 		if (ready > 0) {
 			n = read(fd, buf, sizeof(buf));
 			if (n < 0) {
@@ -184,9 +187,9 @@ int main(int argc, char **argv)
 			}
 			if (!lost())
 				ls_ether_input(&nif, buf, (size_t)n,
-					       ts.tv_sec);
+					       now);
 		}
-		ls_tcp_tick(&nif, ts.tv_sec);
+		ls_tcp_tick(&nif, now);
 	}
 
 	close(fd);

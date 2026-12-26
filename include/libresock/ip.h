@@ -8,7 +8,7 @@
 #define LIBRESOCK_IP_H
 
 #include <stddef.h>
-#include <time.h>
+#include "libresock/time.h"
 
 #define LS_IP_HDR_LEN  20
 #define LS_IP_P_ICMP   1
@@ -17,7 +17,7 @@ struct ls_netif;
 
 /* Handle an IPv4 packet (the Ethernet payload). */
 void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt,
-		 size_t len, time_t now);
+		 size_t len, ls_time_t now);
 
 /*
  * Send payload to dst, which must be on the local network.  Returns 0,
@@ -26,6 +26,6 @@ void ls_ip_input(struct ls_netif *nif, const unsigned char *pkt,
  */
 int ls_ip_output(struct ls_netif *nif, const unsigned char *dst,
 		 unsigned int proto, const unsigned char *payload,
-		 size_t len, time_t now);
+		 size_t len, ls_time_t now);
 
 #endif

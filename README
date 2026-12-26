@@ -21,8 +21,8 @@ Limitations
 -----------
   - No IP fragmentation, IPv6, routing or DHCP.
   - TCP accepts connections but cannot open them.
-  - No congestion control, round-trip time estimate or window scaling.
-    Retransmission timers count whole seconds.
+  - No congestion control or window scaling.  The retransmission timeout
+    follows RFC 6298, but with a 200 ms floor.
   - Out-of-order TCP segments are dropped and must be sent again.
   - Sequence numbers can be guessed.  Do not expose libresock to an
     untrusted network.

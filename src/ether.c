@@ -22,7 +22,7 @@ void ls_netif_init(struct ls_netif *nif, const unsigned char *mac,
 }
 
 void ls_ether_input(struct ls_netif *nif, const unsigned char *frame,
-		    size_t len, time_t now)
+		    size_t len, ls_time_t now)
 {
 	static const unsigned char bcast[LS_ETH_ALEN] = {
 		0xff, 0xff, 0xff, 0xff, 0xff, 0xff

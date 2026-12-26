@@ -8,7 +8,7 @@
 #define LIBRESOCK_UDP_H
 
 #include <stddef.h>
-#include <time.h>
+#include "libresock/time.h"
 
 #define LS_IP_P_UDP     17
 #define LS_UDP_HDR_LEN  8
@@ -28,7 +28,7 @@ struct ls_udp_peer {
 typedef void (*ls_udp_handler)(struct ls_netif *nif,
 			       const struct ls_udp_peer *peer,
 			       const unsigned char *data, size_t len,
-			       time_t now, void *ctx);
+			       ls_time_t now, void *ctx);
 
 struct ls_udp_port {
 	unsigned int port;		/* 0 means the slot is free */
@@ -45,13 +45,13 @@ void ls_udp_unbind(struct ls_netif *nif, unsigned int port);
 /* Send one datagram.  Returns 0, or -1 (see ls_ip_output). */
 int ls_udp_send(struct ls_netif *nif, const unsigned char *dst,
 		unsigned int src_port, unsigned int dst_port,
-		const unsigned char *data, size_t len, time_t now);
+		const unsigned char *data, size_t len, ls_time_t now);
 
 /*
  * Handle a UDP datagram (the IPv4 payload) received from src.  Returns -1
  * if it was valid but nothing is bound to its port, otherwise 0.
  */
 int ls_udp_input(struct ls_netif *nif, const unsigned char *src,
-		  const unsigned char *seg, size_t len, time_t now);
+		  const unsigned char *seg, size_t len, ls_time_t now);
 
 #endif
