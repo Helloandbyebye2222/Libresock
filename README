@@ -1,4 +1,4 @@
-libresock 0.10
+libresock 0.11
 ==============
 
 A free TCP/IP stack that runs in Linux userspace over a TAP device.
@@ -6,7 +6,7 @@ Written in GNU C89.  Author: Alexander.
 
 Status
 ------
-Version 0.10.  libresockd answers on 10.0.0.2, or with -D on the address
+Version 0.11.  libresockd answers on 10.0.0.2, or with -D on the address
 it gets by DHCP:
 
   ARP, ping

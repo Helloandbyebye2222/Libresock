@@ -460,11 +460,11 @@ Step 4: Keepalive (RFC 9293 section 3.8.4)
   [x] Unit tests: a live peer, a dead peer and a reset
 
 Release 0.11
-  [ ] All tests pass with gcc and clang
-  [ ] Run the tests under AddressSanitizer
-  [ ] make format-check passes
-  [ ] Update README
-  [ ] Tag version 0.11
+  [x] All tests pass with gcc and clang
+  [x] Run the tests under AddressSanitizer
+  [x] make format-check passes
+  [x] Update README
+  [x] Tag version 0.11
 
 Not in 0.11
   IPv6, UDP path MTU
