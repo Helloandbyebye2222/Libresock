@@ -130,9 +130,9 @@ static size_t sack_option(unsigned char *p, const struct ls_tcp_conn *c)
 	return 4 + 8 * (size_t)n;
 }
 
-static void segment(struct ls_netif *nif, const struct ls_tcp_conn *c,
-		    uint32_t seq, unsigned int flags, const unsigned char *data,
-		    size_t dlen, ls_time_t now)
+static void segment(struct ls_netif *nif, struct ls_tcp_conn *c, uint32_t seq,
+		    unsigned int flags, const unsigned char *data, size_t dlen,
+		    ls_time_t now)
 {
 	unsigned char opts[40];
 	size_t olen = 0;
@@ -144,13 +144,16 @@ static void segment(struct ls_netif *nif, const struct ls_tcp_conn *c,
 	/* Blocks only on empty segments, so data need not shrink. */
 	if (!(flags & SYN) && dlen == 0)
 		olen += sack_option(opts + olen, c);
+	/* Every segment here acknowledges all we have. */
+	c->ack_sent = c->rcv_nxt;
+	c->ack_pending = 0;
 	emit_data(nif, c->ip, c->local_port, c->port, seq, c->rcv_nxt, flags,
 		  window_field(c, flags), opts, olen, data, dlen, now);
 }
 
 /* Send n bytes from the send buffer, which holds them from snd_una on. */
-static void buffered(struct ls_netif *nif, const struct ls_tcp_conn *c,
-		     uint32_t seq, size_t off, size_t n, ls_time_t now)
+static void buffered(struct ls_netif *nif, struct ls_tcp_conn *c, uint32_t seq,
+		     size_t off, size_t n, ls_time_t now)
 {
 	unsigned char data[LS_TCP_MSS];
 
@@ -158,8 +161,7 @@ static void buffered(struct ls_netif *nif, const struct ls_tcp_conn *c,
 	segment(nif, c, seq, ACK | PSH, data, n, now);
 }
 
-void ls_tcp_send_ack(struct ls_netif *nif, const struct ls_tcp_conn *c,
-		     ls_time_t now)
+void ls_tcp_send_ack(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
 	segment(nif, c, c->snd_nxt, ACK, NULL, 0, now);
 }

@@ -54,7 +54,7 @@ struct ls_tcp_conn *ls_tcp_new_conn(struct ls_netif *nif);
 void ls_tcp_send_rst(struct ls_netif *nif, const unsigned char *dst,
 		     unsigned int sport, unsigned int dport, uint32_t seq,
 		     uint32_t ack, unsigned int flags, ls_time_t now);
-void ls_tcp_send_ack(struct ls_netif *nif, const struct ls_tcp_conn *c,
+void ls_tcp_send_ack(struct ls_netif *nif, struct ls_tcp_conn *c,
 		     ls_time_t now);
 void ls_tcp_send_synack(struct ls_netif *nif, struct ls_tcp_conn *c,
 			ls_time_t now);

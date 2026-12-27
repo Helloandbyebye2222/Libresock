@@ -435,11 +435,12 @@ Each finished step is ticked here, then committed and pushed.
 Fuzzing is run in GitHub Actions only.
 
 Step 1: Delayed ACK (RFC 9293 section 3.8.6.3, RFC 5681)
-  [ ] ACK at least every second full segment, or after a short timer
+  [x] ACK at least every second full segment, or after a short timer
       (under 500 ms)
-  [ ] ACK at once for gaps, filled gaps, duplicates and FIN
-  [ ] Data or a window update going out carries the pending ACK
-  [ ] Unit tests
+  [x] ACK at once for gaps, filled gaps, duplicates and FIN
+  [x] Data or a window update going out carries the pending ACK
+  [x] Unit tests
+  [x] Acknowledge every segment for a while after a loss
 
 Step 2: Nagle's algorithm (RFC 9293 section 3.7.4)
   [ ] Hold a small segment while data is unacknowledged

@@ -35,6 +35,10 @@ large for one frame are sent as fragments.  UDP carries up to 65507
 bytes.  Two ends that connect to each other at once (TCP simultaneous
 open) get one connection.
 
+An ACK for in-order data waits up to 100 ms for data to carry it, but
+never past two full segments, and not at all for a while after a loss.
+Call ls_tcp_tick at least every 50 ms to send it on time.
+
 TCP uses timestamps (RFC 7323) with peers that offer them, for round
 trip times and to reject old segments.
 

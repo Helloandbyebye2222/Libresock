@@ -186,6 +186,74 @@ static void ack_to(uint32_t ack, ls_time_t now)
 	feed(9, 1001, ack, ACK, 0, 0, now);
 }
 
+static void test_delack(void)
+{
+	uint32_t n;
+
+	/* One small segment waits for the timer. */
+	reset();
+	n = open_conn();
+	sent_count = 0;
+	feed(9, 1001, n, ACK, 100, 0, 1000);
+	CHECK(sent_count == 0);
+	ls_tcp_tick(&nif, 1000 + LS_TCP_DELACK - 1);
+	CHECK(sent_count == 0);
+	ls_tcp_tick(&nif, 1000 + LS_TCP_DELACK);
+	CHECK(sent_count == 1 && S_ACK == 1101);
+	ls_tcp_tick(&nif, 5000);
+	CHECK(sent_count == 1);
+
+	/* Two full segments (536) are acknowledged at once. */
+	reset();
+	n = open_conn();
+	sent_count = 0;
+	{
+		int i;
+
+		/* 100 bytes at a time: the 11th passes 1072. */
+		for (i = 0; i < 10; i++)
+			feed(9, 1001 + 100 * i, n, ACK, 100, 0, 1000);
+		CHECK(sent_count == 0);
+		feed(9, 2001, n, ACK, 100, 0, 1000);
+		CHECK(sent_count == 1 && S_ACK == 2101);
+	}
+
+	/* A gap, its filling, a repeat and a FIN do not wait. */
+	reset();
+	n = open_conn();
+	sent_count = 0;
+	feed(9, 1011, n, ACK, 10, 0, 0);
+	CHECK(sent_count == 1 && S_ACK == 1001);
+	feed(9, 1001, n, ACK, 10, 0, 0);
+	CHECK(sent_count == 2 && S_ACK == 1021);
+	feed(9, 1001, n, ACK, 10, 0, 0);
+	CHECK(sent_count == 3 && S_ACK == 1021);
+	feed(9, 1021, n, FIN | ACK, 10, 0, 0);
+	CHECK(sent_count == 4 && S_ACK == 1032);
+
+	/* After a loss, segments are acknowledged one by one for a while. */
+	reset();
+	n = open_conn();
+	feed(9, 1011, n, ACK, 10, 0, 0);
+	feed(9, 1001, n, ACK, 10, 0, 0);
+	sent_count = 0;
+	feed(9, 1021, n, ACK, 10, 0, 0);
+	CHECK(sent_count == 1 && S_ACK == 1031);
+	conn->quickacks = 0;
+	feed(9, 1031, n, ACK, 10, 0, 0);
+	CHECK(sent_count == 1);
+
+	/* Data going out carries the ACK. */
+	reset();
+	n = open_conn();
+	feed(9, 1001, n, ACK, 10, 0, 1000);
+	sent_count = 0;
+	ls_tcp_send(&nif, conn, bulk, 5, 1010);
+	CHECK(sent_count == 1 && S_ACK == 1011 && !conn->ack_pending);
+	ls_tcp_tick(&nif, 1000 + LS_TCP_DELACK);
+	CHECK(sent_count == 1);
+}
+
 static void test_window(void)
 {
 	uint32_t n;
@@ -629,9 +697,12 @@ int main(void)
 	CHECK(accepts == 1 && conn->state == LS_TCP_ESTABLISHED);
 	CHECK(conn->mss == 536);
 
-	/* In-order data is acknowledged; a gap is not. */
+	/* In-order data is acknowledged, a little later; a gap is not. */
+	sent_count = 0;
 	feed(9, 1001, n, ACK, 10, 0, 0);
-	CHECK(S_ACK == 1011);
+	CHECK(sent_count == 0);
+	ls_tcp_tick(&nif, LS_TCP_DELACK);
+	CHECK(sent_count == 1 && S_ACK == 1011);
 	feed(9, 1050, n, ACK, 10, 0, 0);
 	CHECK(S_ACK == 1011);
 	feed(9, 1006, n, ACK, 10, 0, 0); /* overlaps what we have */
@@ -976,6 +1047,7 @@ int main(void)
 	test_pmtu_cache();
 	test_probe();
 	test_black_hole();
+	test_delack();
 	test_window();
 	test_timeout();
 	test_fast_recovery();

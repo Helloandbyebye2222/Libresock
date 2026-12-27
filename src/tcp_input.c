@@ -138,14 +138,14 @@ static int stale(const struct ls_tcp_conn *c, uint32_t tsval, ls_time_t now)
 
 /*
  * RFC 7323 section 4.3: keep the value to echo from a segment that is no
- * older and does not start beyond what we have acknowledged.
+ * older and does not start beyond the last acknowledgement we sent.
  */
 static void note_timestamp(struct ls_tcp_conn *c, const unsigned char *seg,
 			   size_t hlen, ls_time_t now)
 {
 	const unsigned char *o = timestamp(c, seg, hlen);
 
-	if (o != NULL && !SEQ_GT(get32(seg + 4), c->rcv_nxt) &&
+	if (o != NULL && !SEQ_GT(get32(seg + 4), c->ack_sent) &&
 	    !stale(c, get32(o + 2), now)) {
 		c->ts_recent = get32(o + 2);
 		c->ts_recent_at = now;
@@ -175,7 +175,32 @@ static int sack_input(struct ls_tcp_conn *c, const unsigned char *seg,
 	return news;
 }
 
-/* The answer to our SYN. */
+/*
+ * In-order data arrived.  Hold the ACK back, unless two full segments
+ * are now waiting for one, or half of a small receive buffer.  After a
+ * loss every ACK counts, so none is held back for a while.
+ */
+static void ack_later(struct ls_netif *nif, struct ls_tcp_conn *c, size_t dlen,
+		      ls_time_t now)
+{
+	size_t limit;
+
+	if (dlen > c->rcv_mss)
+		c->rcv_mss = dlen;
+	limit = 2 * (c->rcv_mss > DEFAULT_MSS ? c->rcv_mss : DEFAULT_MSS);
+	if (limit > LS_TCP_WINDOW / 2)
+		limit = LS_TCP_WINDOW / 2;
+	if (c->quickacks > 0) {
+		c->quickacks--;
+		ls_tcp_send_ack(nif, c, now);
+	} else if ((size_t)(c->rcv_nxt - c->ack_sent) >= limit) {
+		ls_tcp_send_ack(nif, c, now);
+	} else if (!c->ack_pending) {
+		c->ack_pending = 1;
+		c->ack_due = now + LS_TCP_DELACK;
+	}
+}
+
 /* Both SYNs are acknowledged.  window is in bytes. */
 static void established(struct ls_tcp_conn *c, uint32_t seq, uint32_t ack,
 			unsigned int window, ls_time_t now)
@@ -296,6 +321,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 	size_t hlen, dlen;
 	int i, fin, need_ack = 0, peer_closed = 0, got_data = 0;
 	int news, dup;
+	size_t held = 0;
 	size_t window, space, freed = 0;
 
 	if (len < LS_TCP_HDR_LEN || len > MAX_SEG)
@@ -383,6 +409,8 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 		if (!(flags & RST)) {
 			if (c->state == LS_TCP_TIME_WAIT && fin)
 				c->timer = now; /* our last ACK was lost */
+			if (dlen > 0)
+				c->quickacks = LS_TCP_QUICKACKS;
 			ls_tcp_send_ack(nif, c, now);
 		}
 		return;
@@ -524,17 +552,23 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 				ooo_add(c, seq, seq + (uint32_t)n);
 			}
 		}
+		c->quickacks = LS_TCP_QUICKACKS;
 		ls_tcp_send_ack(nif, c, now); /* ask for what is missing */
 	} else if ((dlen > 0 || fin) && (c->state == LS_TCP_ESTABLISHED ||
 					 c->state == LS_TCP_FIN_WAIT_1 ||
 					 c->state == LS_TCP_FIN_WAIT_2)) {
 		/* Skip what we have and cut what does not fit. */
 		size_t skip = (size_t)(c->rcv_nxt - seq);
+		/* A repeat or a filled gap is acknowledged at once. */
+		int now_please = skip > 0 || c->ooo_count > 0;
 
+		if (now_please)
+			c->quickacks = LS_TCP_QUICKACKS;
 		dlen -= skip;
 		if (dlen > space) {
 			dlen = space;
 			fin = 0;
+			now_please = 1;
 		}
 		/* After ls_tcp_close nobody reads, so data is dropped. */
 		if (dlen > 0 && c->state == LS_TCP_ESTABLISHED) {
@@ -545,7 +579,11 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 		}
 		c->rcv_nxt += (uint32_t)dlen;
 		ooo_merge(c);
-		need_ack = 1;
+		/* So is a FIN, and data that nobody will read. */
+		if (now_please || fin || !got_data)
+			need_ack = 1;
+		else
+			held = dlen;
 
 		if (fin) {
 			c->rcv_nxt++;
@@ -563,6 +601,8 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 	}
 	if (need_ack)
 		ls_tcp_send_ack(nif, c, now);
+	else if (held)
+		ack_later(nif, c, held, now);
 
 	/* Callbacks last: they may send or close. */
 	if (freed && c->handler != NULL)

@@ -63,7 +63,16 @@
 #define LS_TCP_INIT_RTO 1000
 #define LS_TCP_MIN_RTO	200 /* below the RFC's 1 s, as Linux does */
 #define LS_TCP_MAX_RTO	16000
-#define LS_TCP_LINGER	60000 /* also the FIN-WAIT-2 limit */
+/*
+ * How long an ACK may wait for data to carry it, in milliseconds.  Well
+ * below LS_TCP_MIN_RTO, so that the peer does not resend meanwhile.
+ */
+#define LS_TCP_DELACK 100
+/* Segments acknowledged one by one after a sign of loss. */
+#ifndef LS_TCP_QUICKACKS
+#define LS_TCP_QUICKACKS 64
+#endif
+#define LS_TCP_LINGER 60000 /* also the FIN-WAIT-2 limit */
 
 enum ls_tcp_state {
 	LS_TCP_FREE,
@@ -129,8 +138,14 @@ struct ls_tcp_conn {
 	unsigned int port, local_port;
 	uint32_t snd_una, snd_nxt; /* oldest unacked, next to send */
 	uint32_t rcv_nxt;	   /* next expected from the peer */
-	unsigned int mss;	   /* the size we send now */
-	unsigned int peer_mss;	   /* the peer's limit */
+	/* Delayed ACK (RFC 9293 section 3.8.6.3). */
+	uint32_t ack_sent;     /* the last acknowledgement we sent */
+	int ack_pending;       /* an ACK is being held back */
+	ls_time_t ack_due;     /* when it must go */
+	size_t rcv_mss;	       /* the largest segment the peer has sent */
+	int quickacks;	       /* segments still to acknowledge at once */
+	unsigned int mss;      /* the size we send now */
+	unsigned int peer_mss; /* the peer's limit */
 	/* Probing for a larger MSS (RFC 4821). */
 	unsigned int probe_size; /* of the probe in flight; 0: none */
 	unsigned int probe_bad;	 /* smallest size that failed, or 0 */
@@ -234,7 +249,10 @@ void ls_tcp_frag_needed(struct ls_netif *nif, const unsigned char *quote,
 /* Drop every connection, sending nothing: our address is gone. */
 void ls_tcp_abort_all(struct ls_netif *nif, ls_time_t now);
 
-/* Run timers.  Call at least every 100 ms. */
+/*
+ * Run timers.  Call at least every 50 ms: a delayed ACK leaves on the
+ * first call after LS_TCP_DELACK.
+ */
 void ls_tcp_tick(struct ls_netif *nif, ls_time_t now);
 
 #endif

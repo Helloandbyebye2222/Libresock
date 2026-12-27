@@ -300,6 +300,8 @@ void ls_tcp_tick(struct ls_netif *nif, ls_time_t now)
 
 		if (c->state == LS_TCP_FREE)
 			continue;
+		if (c->ack_pending && now >= c->ack_due)
+			ls_tcp_send_ack(nif, c, now);
 		if (c->state == LS_TCP_TIME_WAIT ||
 		    c->state == LS_TCP_FIN_WAIT_2) {
 			if (now - c->timer >= LS_TCP_LINGER)

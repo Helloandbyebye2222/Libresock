@@ -198,6 +198,7 @@ static void test_rtt_after_loss(void)
 	step(1, 1, 1000); /* lost */
 	ls_tcp_tick(&nif[0], 3000);
 	CHECK(count[1] == 1);
+	conn[1]->quickacks = 1; /* do not wait for the ACK */
 	step(1, 0, 3000);
 	step(0, 0, 3040);
 	/* 40 ms, not 2040: measured from the copy that arrived. */
@@ -264,6 +265,7 @@ static void test_paws(void)
 
 	open_pair(1);
 	got_len = 0;
+	conn[1]->quickacks = 100; /* so each segment may be echoed */
 	conn[1]->ts_recent = 5000;
 	/* An old duplicate, in window: acknowledged and dropped. */
 	CHECK(inject(ACK, 1, 4999, "old", 10) == 1);
@@ -287,6 +289,14 @@ static void test_paws(void)
 	CHECK(got_len == 11);
 	inject(ACK, 1, recent, "idle", 11 + TS_MAX_IDLE);
 	CHECK(got_len == 15 && conn[1]->ts_recent == recent);
+
+	/* While an ACK is held, the earliest segment's value is echoed. */
+	open_pair(1);
+	got_len = 0;
+	conn[1]->ts_recent = 5000;
+	CHECK(inject(ACK, 1, 5001, "one", 10) == 0);
+	CHECK(inject(ACK, 1, 5002, "two", 20) == 0);
+	CHECK(got_len == 6 && conn[1]->ts_recent == 5001);
 }
 
 /* A reset needs no timestamp, or may carry an old one. */
