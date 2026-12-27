@@ -443,10 +443,11 @@ Step 1: Delayed ACK (RFC 9293 section 3.8.6.3, RFC 5681)
   [x] Acknowledge every segment for a while after a loss
 
 Step 2: Nagle's algorithm (RFC 9293 section 3.7.4)
-  [ ] Hold a small segment while data is unacknowledged
-  [ ] Per-connection switch to turn it off
-  [ ] Unit tests, including small writes against a delayed ACK
-  [ ] Done when: echo survives simulated loss with both enabled
+  [x] Hold a small segment while an earlier small one is
+      unacknowledged (Minshall)
+  [x] Per-connection switch to turn it off
+  [x] Unit tests, including small writes against a delayed ACK
+  [x] Done when: echo survives simulated loss with both enabled
 
 Step 3: Connection control
   [ ] ls_tcp_abort: reset and free one connection

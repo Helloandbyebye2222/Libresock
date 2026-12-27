@@ -139,11 +139,14 @@ struct ls_tcp_conn {
 	uint32_t snd_una, snd_nxt; /* oldest unacked, next to send */
 	uint32_t rcv_nxt;	   /* next expected from the peer */
 	/* Delayed ACK (RFC 9293 section 3.8.6.3). */
-	uint32_t ack_sent;     /* the last acknowledgement we sent */
-	int ack_pending;       /* an ACK is being held back */
-	ls_time_t ack_due;     /* when it must go */
-	size_t rcv_mss;	       /* the largest segment the peer has sent */
-	int quickacks;	       /* segments still to acknowledge at once */
+	uint32_t ack_sent; /* the last acknowledgement we sent */
+	int ack_pending;   /* an ACK is being held back */
+	ls_time_t ack_due; /* when it must go */
+	size_t rcv_mss;	   /* the largest segment the peer has sent */
+	int quickacks;	   /* segments still to acknowledge at once */
+	/* Nagle's algorithm (RFC 9293 section 3.7.4). */
+	int nodelay;
+	uint32_t snd_sml;      /* the end of the last small segment sent */
 	unsigned int mss;      /* the size we send now */
 	unsigned int peer_mss; /* the peer's limit */
 	/* Probing for a larger MSS (RFC 4821). */
@@ -223,6 +226,14 @@ struct ls_tcp_conn *ls_tcp_connect(struct ls_netif *nif,
 /* Queue data for sending.  Returns how many bytes were accepted. */
 size_t ls_tcp_send(struct ls_netif *nif, struct ls_tcp_conn *c,
 		   const unsigned char *data, size_t len, ls_time_t now);
+
+/*
+ * Nagle's algorithm is on for every new connection: a segment smaller
+ * than the MSS waits while an earlier small one is unacknowledged.  A
+ * non-zero nodelay switches it off and sends what was held.
+ */
+void ls_tcp_set_nodelay(struct ls_netif *nif, struct ls_tcp_conn *c,
+			int nodelay, ls_time_t now);
 
 /* Free space in the send buffer. */
 size_t ls_tcp_send_space(const struct ls_tcp_conn *c);

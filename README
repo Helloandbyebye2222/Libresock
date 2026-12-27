@@ -39,6 +39,10 @@ An ACK for in-order data waits up to 100 ms for data to carry it, but
 never past two full segments, and not at all for a while after a loss.
 Call ls_tcp_tick at least every 50 ms to send it on time.
 
+Nagle's algorithm holds back a small write while an earlier small
+segment is unacknowledged.  ls_tcp_set_nodelay turns it off for a
+connection that needs each write sent at once.
+
 TCP uses timestamps (RFC 7323) with peers that offer them, for round
 trip times and to reject old segments.
 

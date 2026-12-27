@@ -138,6 +138,16 @@ void ls_tcp_close(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 	ls_tcp_output(nif, c, now);
 }
 
+void ls_tcp_set_nodelay(struct ls_netif *nif, struct ls_tcp_conn *c,
+			int nodelay, ls_time_t now)
+{
+	if (c->state == LS_TCP_FREE)
+		return;
+	c->nodelay = nodelay != 0;
+	if (c->nodelay)
+		ls_tcp_output(nif, c, now);
+}
+
 size_t ls_tcp_send_space(const struct ls_tcp_conn *c)
 {
 	if (c->state != LS_TCP_ESTABLISHED && c->state != LS_TCP_CLOSE_WAIT)

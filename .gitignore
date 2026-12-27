@@ -26,3 +26,4 @@ fuzz/crash-*
 fuzz/leak-*
 fuzz/oom-*
 fuzz/timeout-*
+tests/test_nagle

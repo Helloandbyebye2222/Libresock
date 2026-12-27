@@ -323,6 +323,18 @@ void ls_tcp_sack_start(struct ls_netif *nif, struct ls_tcp_conn *c,
 	}
 }
 
+/*
+ * Nagle's algorithm, in Minshall's form: hold a small segment while an
+ * earlier small one is unacknowledged.  Full segments do not count, so
+ * the end of a large write does not wait for a delayed ACK.
+ */
+static int nagle_holds(const struct ls_tcp_conn *c)
+{
+	return !c->nodelay && !c->fin_pending &&
+	       SEQ_GT(c->snd_sml, c->snd_una) &&
+	       !SEQ_GT(c->snd_sml, c->snd_nxt);
+}
+
 /* Send as much new data, and then the FIN, as the peer allows. */
 void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
@@ -376,12 +388,16 @@ void ls_tcp_output(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 		} else if (n < want && off > 0 && c->cwnd < c->snd_wnd) {
 			/* Do not cut a segment short just to fill cwnd. */
 			break;
+		} else if (n < ls_tcp_payload(c) && nagle_holds(c)) {
+			break;
 		}
 		c->last_send = now;
 		if (off + n > c->cwnd)
 			c->limited += (unsigned int)n;
 		buffered(nif, c, c->snd_nxt, off, n, now);
 		c->snd_nxt += (uint32_t)n;
+		if (n < ls_tcp_payload(c))
+			c->snd_sml = c->snd_nxt;
 		ls_tcp_rtt_begin(c, c->snd_nxt, now);
 	}
 	if (c->fin_pending && in_flight(c) == c->snd_len) {
