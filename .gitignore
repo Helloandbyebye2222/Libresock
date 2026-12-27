@@ -27,3 +27,4 @@ fuzz/leak-*
 fuzz/oom-*
 fuzz/timeout-*
 tests/test_nagle
+tests/test_abort

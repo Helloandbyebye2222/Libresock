@@ -41,7 +41,8 @@ TESTS    = tests/test_dump tests/test_arp tests/test_ip tests/test_udp tests/tes
 	  tests/test_resolver tests/test_dhcp \
 	  tests/test_dhcp_client tests/test_sack tests/test_reasm \
 	  tests/test_simopen tests/test_dnstcp \
-	  tests/test_ts tests/test_nagle
+	  tests/test_ts tests/test_nagle \
+	  tests/test_abort
 TESTOBJS = $(TESTS:=.o)
 
 $(TESTS): %: %.o $(LIB)
@@ -66,6 +67,7 @@ check: $(TESTS)
 	./tests/test_dnstcp
 	./tests/test_ts
 	./tests/test_nagle
+	./tests/test_abort
 
 # libFuzzer targets, built from the sources so that all of it is
 # instrumented.

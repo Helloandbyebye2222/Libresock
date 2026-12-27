@@ -216,15 +216,24 @@ static void established(struct ls_tcp_conn *c, uint32_t seq, uint32_t ack,
 	ls_tcp_rtt_end(c, now);
 }
 
+/* Did a handler free the connection, and perhaps reuse its slot? */
+static int gone(const struct ls_tcp_conn *c, uint32_t serial)
+{
+	return c->state == LS_TCP_FREE || c->serial != serial;
+}
+
 /* The peer's SYN-ACK: we are connected, and it needs our ACK. */
 static void connected(struct ls_netif *nif, struct ls_tcp_conn *c,
 		      const unsigned char *seg, ls_time_t now)
 {
+	uint32_t serial = c->serial;
+
 	/* The window on a SYN is never scaled. */
 	established(c, get32(seg + 4), get32(seg + 8), get16(seg + 14), now);
 	ls_tcp_send_ack(nif, c, now);
 	c->handler(nif, c, LS_TCP_CONNECTED, now, c->ctx);
-	ls_tcp_output(nif, c, now);
+	if (!gone(c, serial))
+		ls_tcp_output(nif, c, now);
 }
 
 static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
@@ -295,6 +304,7 @@ static void unknown(struct ls_netif *nif, const unsigned char *src,
 
 	memset(c, 0, sizeof(*c));
 	c->state = LS_TCP_SYN_RCVD;
+	c->serial = ++nif->tcp_serial;
 	memcpy(c->ip, src, 4);
 	c->port = sport;
 	c->local_port = dport;
@@ -322,6 +332,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 	int i, fin, need_ack = 0, peer_closed = 0, got_data = 0;
 	int news, dup;
 	size_t held = 0;
+	uint32_t serial;
 	size_t window, space, freed = 0;
 
 	if (len < LS_TCP_HDR_LEN || len > MAX_SEG)
@@ -352,6 +363,8 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 		unknown(nif, src, seg, hlen, dlen, now);
 		return;
 	}
+
+	serial = c->serial;
 
 	if (c->state == LS_TCP_SYN_SENT) {
 		syn_sent_input(nif, c, seg, hlen, now);
@@ -448,6 +461,8 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 		established(c, seq, ack, (unsigned int)window, now);
 		c->handler(nif, c, c->active ? LS_TCP_CONNECTED : LS_TCP_ACCEPT,
 			   now, c->ctx);
+		if (gone(c, serial))
+			return;
 	} else {
 		/*
 		 * RFC 5961 section 5: an ACK for data not yet sent, or
@@ -604,12 +619,13 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 	else if (held)
 		ack_later(nif, c, held, now);
 
-	/* Callbacks last: they may send or close. */
+	/* Callbacks last: they may send, close or abort. */
 	if (freed && c->handler != NULL)
 		c->handler(nif, c, LS_TCP_SENT, now, c->ctx);
-	if (got_data && c->handler != NULL)
+	if (got_data && !gone(c, serial) && c->handler != NULL)
 		c->handler(nif, c, LS_TCP_DATA, now, c->ctx);
-	if (peer_closed && c->handler != NULL)
+	if (peer_closed && !gone(c, serial) && c->handler != NULL)
 		c->handler(nif, c, LS_TCP_PEER_CLOSED, now, c->ctx);
-	ls_tcp_output(nif, c, now);
+	if (!gone(c, serial))
+		ls_tcp_output(nif, c, now);
 }

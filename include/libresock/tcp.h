@@ -133,6 +133,7 @@ struct ls_tcp_pmtu {
 
 struct ls_tcp_conn {
 	enum ls_tcp_state state;
+	uint32_t serial; /* tells one use of this slot from the next */
 	enum ls_tcp_error error;
 	unsigned char ip[4]; /* peer address */
 	unsigned int port, local_port;
@@ -212,6 +213,12 @@ int ls_tcp_listen(struct ls_netif *nif, unsigned int port,
 		  ls_tcp_handler handler, void *ctx);
 
 /*
+ * Stop listening, and reset handshakes not yet accepted.  Accepted
+ * connections stay.  Returns 0, or -1 if nothing listens on port.
+ */
+int ls_tcp_unlisten(struct ls_netif *nif, unsigned int port, ls_time_t now);
+
+/*
  * Open a connection to ip:port, which must be on the local network.
  * Returns the connection, or NULL if no secret is set, the address or
  * port is invalid, or the table is full.  The handler is never called from inside this
@@ -256,6 +263,13 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
  */
 void ls_tcp_frag_needed(struct ls_netif *nif, const unsigned char *quote,
 			size_t len, unsigned int mtu, ls_time_t now);
+
+/*
+ * Reset a connection and free it at once, discarding unsent and unread
+ * data.  CLOSED is reported, with LS_TCP_OK, before this returns.  Safe
+ * to call from a handler.
+ */
+void ls_tcp_abort(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now);
 
 /* Drop every connection, sending nothing: our address is gone. */
 void ls_tcp_abort_all(struct ls_netif *nif, ls_time_t now);

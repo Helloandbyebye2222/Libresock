@@ -43,9 +43,11 @@ struct ls_netif {
 	/* ms after a reduction before probing again; may be changed */
 	ls_time_t tcp_probe_wait;
 	unsigned char tcp_secret[LS_TCP_SECRET_LEN];
-	int tcp_has_secret;    /* see ls_tcp_set_secret */
-	unsigned int tcp_port; /* last ephemeral port; 0 before the first */
-	ls_time_t icmp_sec;    /* rate limit for ICMP errors */
+	int tcp_has_secret; /* see ls_tcp_set_secret */
+	unsigned int tcp_port;
+	uint32_t tcp_serial;
+	/* connections made so far */ /* last ephemeral port; 0 before the first */
+	ls_time_t icmp_sec;	      /* rate limit for ICMP errors */
 	int icmp_count;
 	unsigned int ip_id; /* next IPv4 identification */
 	struct ls_ip_reasm reasm[LS_IP_REASM_SLOTS];

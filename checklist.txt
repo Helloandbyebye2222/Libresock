@@ -450,9 +450,9 @@ Step 2: Nagle's algorithm (RFC 9293 section 3.7.4)
   [x] Done when: echo survives simulated loss with both enabled
 
 Step 3: Connection control
-  [ ] ls_tcp_abort: reset and free one connection
-  [ ] ls_tcp_unlisten: stop listening on a port
-  [ ] Unit tests, including calls from inside a handler
+  [x] ls_tcp_abort: reset and free one connection
+  [x] ls_tcp_unlisten: stop listening on a port
+  [x] Unit tests, including calls from inside a handler
 
 Step 4: Keepalive (RFC 9293 section 3.8.4)
   [ ] Optional per connection, off by default

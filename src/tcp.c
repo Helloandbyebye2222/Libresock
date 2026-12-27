@@ -99,6 +99,49 @@ int ls_tcp_listen(struct ls_netif *nif, unsigned int port,
 	return 0;
 }
 
+/* RFC 9293 section 3.10.5: which states owe the peer a reset. */
+static void reset_peer(struct ls_netif *nif, const struct ls_tcp_conn *c,
+		       ls_time_t now)
+{
+	if (c->state == LS_TCP_SYN_RCVD || c->state == LS_TCP_ESTABLISHED ||
+	    c->state == LS_TCP_FIN_WAIT_1 || c->state == LS_TCP_FIN_WAIT_2 ||
+	    c->state == LS_TCP_CLOSE_WAIT)
+		ls_tcp_send_rst(nif, c->ip, c->local_port, c->port, c->snd_nxt,
+				c->rcv_nxt, RST | ACK, now);
+}
+
+void ls_tcp_abort(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
+{
+	/* No handler outside TIME-WAIT: CLOSED is being reported now. */
+	if (c->state == LS_TCP_FREE ||
+	    (c->handler == NULL && c->state != LS_TCP_TIME_WAIT))
+		return;
+	reset_peer(nif, c, now);
+	c->error = LS_TCP_OK;
+	ls_tcp_destroy(nif, c, now);
+}
+
+int ls_tcp_unlisten(struct ls_netif *nif, unsigned int port, ls_time_t now)
+{
+	struct ls_tcp_listener *l;
+	int i;
+
+	l = port != 0 ? ls_tcp_listener(nif, port) : NULL;
+	if (l == NULL)
+		return -1;
+	l->port = 0;
+	for (i = 0; i < LS_TCP_CONNS; i++) {
+		struct ls_tcp_conn *c = &nif->tcp[i];
+
+		if (c->state != LS_TCP_SYN_RCVD || c->active ||
+		    c->local_port != port)
+			continue;
+		reset_peer(nif, c, now);
+		ls_tcp_destroy(nif, c, now);
+	}
+	return 0;
+}
+
 void ls_tcp_ring_put(unsigned char *ring, size_t size, size_t head, size_t off,
 		     const unsigned char *src, size_t n)
 {
@@ -271,6 +314,7 @@ struct ls_tcp_conn *ls_tcp_connect(struct ls_netif *nif,
 
 	memset(c, 0, sizeof(*c));
 	c->state = LS_TCP_SYN_SENT;
+	c->serial = ++nif->tcp_serial;
 	c->active = 1;
 	memcpy(c->ip, ip, 4);
 	c->port = port;
