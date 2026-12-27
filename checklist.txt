@@ -426,3 +426,43 @@ Release 0.10
 
 Not in 0.10
   IPv6, UDP path MTU, delayed ACK, Nagle
+
+
+libresock 0.11 checklist
+========================
+
+Each finished step is ticked here, then committed and pushed.
+Fuzzing is run in GitHub Actions only.
+
+Step 1: Delayed ACK (RFC 9293 section 3.8.6.3, RFC 5681)
+  [ ] ACK at least every second full segment, or after a short timer
+      (under 500 ms)
+  [ ] ACK at once for gaps, filled gaps, duplicates and FIN
+  [ ] Data or a window update going out carries the pending ACK
+  [ ] Unit tests
+
+Step 2: Nagle's algorithm (RFC 9293 section 3.7.4)
+  [ ] Hold a small segment while data is unacknowledged
+  [ ] Per-connection switch to turn it off
+  [ ] Unit tests, including small writes against a delayed ACK
+  [ ] Done when: echo survives simulated loss with both enabled
+
+Step 3: Connection control
+  [ ] ls_tcp_abort: reset and free one connection
+  [ ] ls_tcp_unlisten: stop listening on a port
+  [ ] Unit tests, including calls from inside a handler
+
+Step 4: Keepalive (RFC 9293 section 3.8.4)
+  [ ] Optional per connection, off by default
+  [ ] Probe an idle connection; close it if nothing answers
+  [ ] Unit tests: a live peer, a dead peer and a reset
+
+Release 0.11
+  [ ] All tests pass with gcc and clang
+  [ ] Run the tests under AddressSanitizer
+  [ ] make format-check passes
+  [ ] Update README
+  [ ] Tag version 0.11
+
+Not in 0.11
+  IPv6, UDP path MTU
