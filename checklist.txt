@@ -455,9 +455,9 @@ Step 3: Connection control
   [x] Unit tests, including calls from inside a handler
 
 Step 4: Keepalive (RFC 9293 section 3.8.4)
-  [ ] Optional per connection, off by default
-  [ ] Probe an idle connection; close it if nothing answers
-  [ ] Unit tests: a live peer, a dead peer and a reset
+  [x] Optional per connection, off by default
+  [x] Probe an idle connection; close it if nothing answers
+  [x] Unit tests: a live peer, a dead peer and a reset
 
 Release 0.11
   [ ] All tests pass with gcc and clang

@@ -191,6 +191,15 @@ void ls_tcp_set_nodelay(struct ls_netif *nif, struct ls_tcp_conn *c,
 		ls_tcp_output(nif, c, now);
 }
 
+void ls_tcp_set_keepalive(struct ls_tcp_conn *c, ls_time_t idle, ls_time_t now)
+{
+	if (c->state == LS_TCP_FREE)
+		return;
+	c->ka_idle = idle;
+	c->ka_timer = now;
+	c->ka_probes = 0;
+}
+
 size_t ls_tcp_send_space(const struct ls_tcp_conn *c)
 {
 	if (c->state != LS_TCP_ESTABLISHED && c->state != LS_TCP_CLOSE_WAIT)
@@ -345,6 +354,30 @@ void ls_tcp_abort_all(struct ls_netif *nif, ls_time_t now)
 	}
 }
 
+/*
+ * Probe a silent peer, or give up on it.  Only with nothing to send:
+ * otherwise the retransmission timer finds out.
+ */
+static void keepalive(struct ls_netif *nif, struct ls_tcp_conn *c,
+		      ls_time_t now)
+{
+	ls_time_t wait = c->ka_probes ? LS_TCP_KA_INTERVAL : c->ka_idle;
+
+	if (c->ka_idle == 0 || c->snd_una != c->snd_nxt || c->snd_len != 0 ||
+	    (c->state != LS_TCP_ESTABLISHED && c->state != LS_TCP_CLOSE_WAIT) ||
+	    now - c->ka_timer < wait)
+		return;
+	if (c->ka_probes >= LS_TCP_KA_PROBES) {
+		reset_peer(nif, c, now);
+		c->error = LS_TCP_TIMED_OUT;
+		ls_tcp_destroy(nif, c, now);
+		return;
+	}
+	c->ka_probes++;
+	c->ka_timer = now;
+	ls_tcp_send_probe(nif, c, now);
+}
+
 void ls_tcp_tick(struct ls_netif *nif, ls_time_t now)
 {
 	int i;
@@ -356,6 +389,9 @@ void ls_tcp_tick(struct ls_netif *nif, ls_time_t now)
 			continue;
 		if (c->ack_pending && now >= c->ack_due)
 			ls_tcp_send_ack(nif, c, now);
+		keepalive(nif, c, now);
+		if (c->state == LS_TCP_FREE)
+			continue; /* the handler may have reused it */
 		if (c->state == LS_TCP_TIME_WAIT ||
 		    c->state == LS_TCP_FIN_WAIT_2) {
 			if (now - c->timer >= LS_TCP_LINGER)

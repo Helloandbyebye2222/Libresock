@@ -42,6 +42,9 @@ Call ls_tcp_tick at least every 50 ms to send it on time.
 ls_tcp_abort resets one connection and frees it at once, and
 ls_tcp_unlisten stops accepting on a port.
 
+Keepalive is off unless ls_tcp_set_keepalive turns it on: an idle
+connection is then probed, and closed if nothing answers.
+
 Nagle's algorithm holds back a small write while an earlier small
 segment is unacknowledged.  ls_tcp_set_nodelay turns it off for a
 connection that needs each write sent at once.

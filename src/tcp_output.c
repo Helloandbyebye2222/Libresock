@@ -166,6 +166,12 @@ void ls_tcp_send_ack(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 	segment(nif, c, c->snd_nxt, ACK, NULL, 0, now);
 }
 
+void ls_tcp_send_probe(struct ls_netif *nif, struct ls_tcp_conn *c,
+		       ls_time_t now)
+{
+	segment(nif, c, c->snd_nxt - 1, ACK, NULL, 0, now);
+}
+
 void ls_tcp_send_synack(struct ls_netif *nif, struct ls_tcp_conn *c,
 			ls_time_t now)
 {

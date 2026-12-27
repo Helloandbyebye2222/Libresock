@@ -72,7 +72,10 @@
 #ifndef LS_TCP_QUICKACKS
 #define LS_TCP_QUICKACKS 64
 #endif
-#define LS_TCP_LINGER 60000 /* also the FIN-WAIT-2 limit */
+/* Keepalive: time between probes, and how many may go unanswered. */
+#define LS_TCP_KA_INTERVAL 75000
+#define LS_TCP_KA_PROBES   9
+#define LS_TCP_LINGER	   60000 /* also the FIN-WAIT-2 limit */
 
 enum ls_tcp_state {
 	LS_TCP_FREE,
@@ -134,6 +137,10 @@ struct ls_tcp_pmtu {
 struct ls_tcp_conn {
 	enum ls_tcp_state state;
 	uint32_t serial; /* tells one use of this slot from the next */
+	/* Keepalive (RFC 9293 section 3.8.4). */
+	ls_time_t ka_idle;  /* silence before the first probe; 0: off */
+	ls_time_t ka_timer; /* when we last heard or probed */
+	unsigned int ka_probes;
 	enum ls_tcp_error error;
 	unsigned char ip[4]; /* peer address */
 	unsigned int port, local_port;
@@ -263,6 +270,14 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
  */
 void ls_tcp_frag_needed(struct ls_netif *nif, const unsigned char *quote,
 			size_t len, unsigned int mtu, ls_time_t now);
+
+/*
+ * Keepalive, off by default.  After idle ms without a word from the
+ * peer, probe it; if LS_TCP_KA_PROBES probes go unanswered, close with
+ * LS_TCP_TIMED_OUT.  0 turns it off.  RFC 9293 asks that a default
+ * idle time be no less than two hours.
+ */
+void ls_tcp_set_keepalive(struct ls_tcp_conn *c, ls_time_t idle, ls_time_t now);
 
 /*
  * Reset a connection and free it at once, discarding unsent and unread

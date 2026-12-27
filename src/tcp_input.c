@@ -212,6 +212,7 @@ static void established(struct ls_tcp_conn *c, uint32_t seq, uint32_t ack,
 	c->snd_wl1 = seq;
 	c->snd_wl2 = ack;
 	c->retries = 0;
+	c->ka_timer = now;
 	ls_tcp_cc_init(c);
 	ls_tcp_rtt_end(c, now);
 }
@@ -447,6 +448,9 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 	}
 	if (!(flags & ACK))
 		return;
+	/* The peer is there. */
+	c->ka_timer = now;
+	c->ka_probes = 0;
 	/* Before any answer, which should echo it. */
 	note_timestamp(c, seg, hlen, now);
 

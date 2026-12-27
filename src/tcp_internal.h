@@ -56,6 +56,9 @@ void ls_tcp_send_rst(struct ls_netif *nif, const unsigned char *dst,
 		     uint32_t ack, unsigned int flags, ls_time_t now);
 void ls_tcp_send_ack(struct ls_netif *nif, struct ls_tcp_conn *c,
 		     ls_time_t now);
+/* An empty segment from just before snd_nxt, which asks for an ACK. */
+void ls_tcp_send_probe(struct ls_netif *nif, struct ls_tcp_conn *c,
+		       ls_time_t now);
 void ls_tcp_send_synack(struct ls_netif *nif, struct ls_tcp_conn *c,
 			ls_time_t now);
 void ls_tcp_send_syn(struct ls_netif *nif, struct ls_tcp_conn *c,
