@@ -40,17 +40,20 @@ int ls_dns_build_query(unsigned char *buf, size_t size, unsigned int id,
 		       const char *name);
 
 /*
- * Parse the reply to a query for name sent with this id.  answer is only
- * written on LS_DNS_OK.
+ * Parse the reply to a query for name sent with this id.  All of answer
+ * is written on LS_DNS_OK.  On LS_DNS_NO_NAME and LS_DNS_NO_ADDRESS only
+ * ttl is: how long that may be cached (RFC 2308), 0 for not at all.
  */
 enum ls_dns_status ls_dns_parse_reply(const unsigned char *msg, size_t len,
 				      unsigned int id, const char *name,
 				      struct ls_dns_answer *answer);
 
-#define LS_DNS_QUERIES	  4 /* lookups that can be pending at once */
-#define LS_DNS_CACHE	  8
-#define LS_DNS_TIMEOUT_MS 7000
-#define LS_DNS_MAX_TTL	  86400 /* seconds a cached answer is kept */
+#define LS_DNS_QUERIES	   4 /* lookups that can be pending at once */
+#define LS_DNS_CACHE	   8
+#define LS_DNS_SERVERS	   3
+#define LS_DNS_MAX_NEG_TTL 10800 /* seconds a failed lookup is cached */
+#define LS_DNS_TIMEOUT_MS  7000
+#define LS_DNS_MAX_TTL	   86400 /* seconds a cached answer is kept */
 #ifndef LS_DNS_TCP_MAX
 #define LS_DNS_TCP_MAX 4096 /* longest reply accepted over TCP */
 #endif
@@ -77,7 +80,14 @@ struct ls_dns_query {
 	unsigned int id;
 	int sends;
 	ls_time_t started, next_send;
-	unsigned char ip[4]; /* the cached answer */
+	unsigned char ip[4];	   /* the cached answer */
+	enum ls_dns_status cached; /* and its status */
+	/* Servers, by number. */
+	int next;	     /* the one to ask next */
+	int last;	     /* the one asked last */
+	unsigned int asked;  /* bits: replies are accepted from these */
+	unsigned int failed; /* bits: these answered with a failure */
+	int tcp_server;
 	/* Retrying over TCP, after a truncated UDP reply. */
 	int tcp;
 	struct ls_tcp_conn *conn;	       /* NULL once it is gone */
@@ -88,12 +98,14 @@ struct ls_dns_query {
 struct ls_dns_entry {
 	char name[LS_DNS_MAX_NAME + 1]; /* empty means unused */
 	unsigned char ip[4];
+	enum ls_dns_status status; /* OK, NO_NAME or NO_ADDRESS */
 	ls_time_t expires;
 };
 
 struct ls_dns {
 	struct ls_netif *nif;
-	unsigned char server[4];
+	unsigned char server[LS_DNS_SERVERS][4];
+	int servers;
 	unsigned char secret[16];
 	uint64_t counter;
 	struct ls_dns_query query[LS_DNS_QUERIES];
@@ -108,6 +120,19 @@ struct ls_dns {
  */
 int ls_dns_init(struct ls_dns *dns, struct ls_netif *nif,
 		const unsigned char *server, const unsigned char *secret);
+
+/*
+ * Add a server.  A query goes to the next one when a server does not
+ * answer or reports a failure.  Returns 0 (also if it is there already),
+ * or -1 if it cannot be reached or there are LS_DNS_SERVERS.
+ */
+int ls_dns_add_server(struct ls_dns *dns, const unsigned char *server);
+
+/*
+ * Forget every pending lookup that was started with this handler and ctx:
+ * the handler is not called for them.  Returns how many there were.
+ */
+int ls_dns_cancel(struct ls_dns *dns, ls_dns_handler done, const void *ctx);
 
 /*
  * Look up the address of name.  Returns 0, and done is then called once,

@@ -18,17 +18,36 @@
 #define PORT_BASE  49152
 #define PORT_RANGE 16384
 
+static int reachable(struct ls_netif *nif, const unsigned char *server)
+{
+	return server[0] != 0 && server[0] != 127 && server[0] < 224 &&
+	       memcmp(server, nif->ip, 4) != 0 &&
+	       ls_ip_next_hop(nif, server) != NULL;
+}
+
 int ls_dns_init(struct ls_dns *dns, struct ls_netif *nif,
 		const unsigned char *server, const unsigned char *secret)
 {
-	if (server[0] == 0 || server[0] == 127 || server[0] >= 224 ||
-	    memcmp(server, nif->ip, 4) == 0 ||
-	    ls_ip_next_hop(nif, server) == NULL)
+	if (!reachable(nif, server))
 		return -1;
 	memset(dns, 0, sizeof(*dns));
 	dns->nif = nif;
-	memcpy(dns->server, server, 4);
+	memcpy(dns->server[0], server, 4);
+	dns->servers = 1;
 	memcpy(dns->secret, secret, sizeof(dns->secret));
+	return 0;
+}
+
+int ls_dns_add_server(struct ls_dns *dns, const unsigned char *server)
+{
+	int i;
+
+	for (i = 0; i < dns->servers; i++)
+		if (memcmp(dns->server[i], server, 4) == 0)
+			return 0;
+	if (dns->servers == LS_DNS_SERVERS || !reachable(dns->nif, server))
+		return -1;
+	memcpy(dns->server[dns->servers++], server, 4);
 	return 0;
 }
 
@@ -47,6 +66,32 @@ static void detach(struct ls_dns_query *q, ls_time_t now)
 	ls_tcp_close(q->dns->nif, c, now);
 }
 
+/* Give up the port and the connection, and free the slot. */
+static void release(struct ls_dns_query *q, ls_time_t now)
+{
+	/* Over TCP the port is gone already, and may be another's now. */
+	if (!q->tcp)
+		ls_udp_unbind(q->dns->nif, q->port); /* nothing for 0 */
+	detach(q, now);
+	q->done = NULL;
+}
+
+int ls_dns_cancel(struct ls_dns *dns, ls_dns_handler done, const void *ctx)
+{
+	int i, n = 0;
+
+	for (i = 0; i < LS_DNS_QUERIES; i++) {
+		struct ls_dns_query *q = &dns->query[i];
+
+		if (q->done == NULL || q->done != done || q->ctx != ctx)
+			continue;
+		/* No time is needed to close: use the start. */
+		release(q, q->started);
+		n++;
+	}
+	return n;
+}
+
 /* Free the slot before the callback, so that it can start a new lookup. */
 static void finish(struct ls_dns_query *q, enum ls_dns_status status,
 		   const unsigned char *ip, ls_time_t now)
@@ -60,9 +105,7 @@ static void finish(struct ls_dns_query *q, enum ls_dns_status status,
 	strcpy(name, q->name);
 	if (ip != NULL)
 		memcpy(addr, ip, 4);
-	ls_udp_unbind(nif, q->port); /* does nothing for port 0 */
-	detach(q, now);
-	q->done = NULL;
+	release(q, now);
 	done(nif, name, status, ip != NULL ? addr : NULL, now, ctx);
 }
 
@@ -80,6 +123,7 @@ static struct ls_dns_entry *cache_find(struct ls_dns *dns, const char *name,
 
 /* Reuse the name's slot, else the one closest to expiring (or unused). */
 static void cache_store(struct ls_dns *dns, const char *name,
+			enum ls_dns_status status,
 			const struct ls_dns_answer *answer, ls_time_t now)
 {
 	struct ls_dns_entry *e = &dns->cache[0];
@@ -99,7 +143,9 @@ static void cache_store(struct ls_dns *dns, const char *name,
 			e = &dns->cache[i];
 	}
 	strcpy(e->name, name);
-	memcpy(e->ip, answer->ip, 4);
+	e->status = status;
+	if (status == LS_DNS_OK)
+		memcpy(e->ip, answer->ip, 4);
 	e->expires = now + (ls_time_t)ttl * 1000;
 }
 
@@ -107,8 +153,9 @@ static void cache_store(struct ls_dns *dns, const char *name,
 static void deliver(struct ls_dns_query *q, enum ls_dns_status status,
 		    const struct ls_dns_answer *answer, ls_time_t now)
 {
-	if (status == LS_DNS_OK)
-		cache_store(q->dns, q->name, answer, now);
+	if (status == LS_DNS_OK || status == LS_DNS_NO_NAME ||
+	    status == LS_DNS_NO_ADDRESS)
+		cache_store(q->dns, q->name, status, answer, now);
 	finish(q, status, status == LS_DNS_OK ? answer->ip : NULL, now);
 }
 
@@ -192,10 +239,47 @@ static void retry_tcp(struct ls_dns_query *q, ls_time_t now)
 	ls_udp_unbind(nif, q->port);
 	q->tcp = 1;
 	q->got = 0;
-	q->conn = ls_tcp_connect(nif, q->dns->server, LS_DNS_PORT, tcp_event, q,
-				 now);
+	q->conn = ls_tcp_connect(nif, q->dns->server[q->tcp_server],
+				 LS_DNS_PORT, tcp_event, q, now);
 	if (q->conn == NULL)
 		finish(q, LS_DNS_TRUNCATED, NULL, now);
+}
+
+static void transmit(struct ls_dns_query *q, ls_time_t now)
+{
+	struct ls_dns *dns = q->dns;
+	unsigned char msg[LS_DNS_MAX_QUERY];
+	int len = ls_dns_build_query(msg, sizeof(msg), q->id, q->name);
+	int at = q->next, i;
+
+	/* Skip servers that have failed; one has not, or we are done. */
+	for (i = 0; i < dns->servers && (q->failed & (1u << at)); i++)
+		at = (at + 1) % dns->servers;
+	q->next = (at + 1) % dns->servers;
+	if (ls_udp_send(dns->nif, dns->server[at], q->port, LS_DNS_PORT, msg,
+			(size_t)len, now) != 0) {
+		q->next_send = now + SEND_RETRY;
+		return;
+	}
+	q->last = at;
+	q->asked |= 1u << at;
+	q->next_send = now + ((ls_time_t)FIRST_WAIT << q->sends);
+	q->sends++;
+}
+
+/*
+ * Server number at could not answer.  Returns 1 if there is another to
+ * wait for or to ask, which is done now if it was the last one asked.
+ */
+static int try_another(struct ls_dns_query *q, int at, ls_time_t now)
+{
+	q->failed |= 1u << at;
+	if (q->failed == (1u << q->dns->servers) - 1)
+		return 0;
+	if (at == q->last && q->sends < MAX_SENDS)
+		transmit(q, now);
+	/* Out of sends, with nobody left who might still answer. */
+	return q->sends < MAX_SENDS || (q->asked & ~q->failed) != 0;
 }
 
 static void reply(struct ls_netif *nif, const struct ls_udp_peer *peer,
@@ -205,33 +289,27 @@ static void reply(struct ls_netif *nif, const struct ls_udp_peer *peer,
 	struct ls_dns_query *q = ctx;
 	struct ls_dns_answer answer;
 	enum ls_dns_status status;
+	int at;
 
 	(void)nif;
-	if (peer->port != LS_DNS_PORT ||
-	    memcmp(peer->ip, q->dns->server, 4) != 0)
+	if (peer->port != LS_DNS_PORT)
+		return;
+	for (at = 0; at < q->dns->servers; at++)
+		if ((q->asked & (1u << at)) &&
+		    memcmp(peer->ip, q->dns->server[at], 4) == 0)
+			break;
+	if (at == q->dns->servers)
 		return;
 	status = ls_dns_parse_reply(data, len, q->id, q->name, &answer);
 	if (status == LS_DNS_BAD)
 		return; /* keep waiting for the real reply */
-	if (status == LS_DNS_TRUNCATED)
+	if (status == LS_DNS_TRUNCATED) {
+		q->tcp_server = at;
 		retry_tcp(q, now);
-	else
+	} else if (status != LS_DNS_SERVER_FAILURE ||
+		   !try_another(q, at, now)) {
 		deliver(q, status, &answer, now);
-}
-
-static void transmit(struct ls_dns_query *q, ls_time_t now)
-{
-	struct ls_dns *dns = q->dns;
-	unsigned char msg[LS_DNS_MAX_QUERY];
-	int len = ls_dns_build_query(msg, sizeof(msg), q->id, q->name);
-
-	if (ls_udp_send(dns->nif, dns->server, q->port, LS_DNS_PORT, msg,
-			(size_t)len, now) != 0) {
-		q->next_send = now + SEND_RETRY;
-		return;
 	}
-	q->next_send = now + ((ls_time_t)FIRST_WAIT << q->sends);
-	q->sends++;
 }
 
 /* Pick an unpredictable source port and query ID.  Returns 0 or -1. */
@@ -284,11 +362,14 @@ int ls_dns_resolve(struct ls_dns *dns, const char *name, ls_dns_handler done,
 	q->sends = 0;
 	q->tcp = 0;
 	q->conn = NULL;
+	q->next = q->last = q->tcp_server = 0;
+	q->asked = q->failed = 0;
 	q->started = now;
 
 	e = cache_find(dns, q->name, now);
 	if (e != NULL) {
 		memcpy(q->ip, e->ip, 4);
+		q->cached = e->status;
 		q->port = 0;
 		q->done = done;
 		return 0;
@@ -314,7 +395,8 @@ void ls_dns_tick(struct ls_dns *dns, ls_time_t now)
 		if (q->done == NULL)
 			continue;
 		if (q->port == 0)
-			finish(q, LS_DNS_OK, q->ip, now);
+			finish(q, q->cached,
+			       q->cached == LS_DNS_OK ? q->ip : NULL, now);
 		else if (now - q->started >= LS_DNS_TIMEOUT_MS)
 			finish(q, LS_DNS_TIMEOUT, NULL, now);
 		else if (!q->tcp && q->sends < MAX_SENDS && now >= q->next_send)

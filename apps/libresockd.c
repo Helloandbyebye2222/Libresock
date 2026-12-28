@@ -282,17 +282,18 @@ static void resolved(struct ls_netif *nif, const char *name,
 /* What has to be finished once there is an address. */
 struct setup {
 	struct ls_dns *dns;
-	unsigned char server[4]; /* -d, else from the lease */
-	int have_server, have_dns;
+	unsigned char server[LS_DNS_SERVERS][4]; /* -d, else the lease's */
+	int servers, have_dns;
 	const unsigned char *peer; /* -c with an address */
 	const char *name;	   /* -c with a name */
 	int started;		   /* -c is under way */
 };
 
 static int start_dns(struct ls_dns *dns, struct ls_netif *nif,
-		     const unsigned char *server)
+		     const unsigned char *server, int count)
 {
 	unsigned char key[16];
+	int i;
 
 	if (random_bytes(key, sizeof(key)) != 0) {
 		fprintf(stderr, "libresockd: cannot read /dev/urandom\n");
@@ -302,6 +303,10 @@ static int start_dns(struct ls_dns *dns, struct ls_netif *nif,
 		fprintf(stderr, "libresockd: cannot reach the DNS server\n");
 		return -1;
 	}
+	for (i = 1; i < count; i++)
+		if (ls_dns_add_server(dns, server + 4 * i) != 0)
+			fprintf(stderr,
+				"libresockd: cannot reach a DNS server\n");
 	return 0;
 }
 
@@ -309,10 +314,11 @@ static int start_dns(struct ls_dns *dns, struct ls_netif *nif,
 static void have_address(struct ls_netif *nif, const unsigned char *lease_dns,
 			 struct setup *s, ls_time_t now)
 {
-	const unsigned char *server = s->have_server ? s->server : lease_dns;
+	const unsigned char *server = s->servers ? s->server[0] : lease_dns;
 
 	if (!s->have_dns && server != NULL && server[0] != 0)
-		s->have_dns = start_dns(s->dns, nif, server) == 0;
+		s->have_dns = start_dns(s->dns, nif, server,
+					s->servers ? s->servers : 1) == 0;
 	if (s->started)
 		return;
 	s->started = 1;
@@ -407,9 +413,9 @@ int main(int argc, char **argv)
 	unsigned char gateway[4] = { 0 };
 	unsigned char secret[LS_TCP_SECRET_LEN];
 	static struct ls_dns dns;
-	unsigned char server[4];
+	unsigned char server[LS_DNS_SERVERS][4];
 	char name[LS_DNS_MAX_NAME + 2]; /* room for a trailing dot */
-	int have_server = 0, by_name = 0;
+	int servers = 0, by_name = 0;
 	struct timespec ts;
 	int verbose = 0;
 	unsigned long probe_secs = 0; /* 0: the default */
@@ -467,9 +473,15 @@ int main(int argc, char **argv)
 				return 2;
 			}
 		} else if (strcmp(opt, "-d") == 0) {
-			if (parse_ip_option("server", val, server) != 0)
+			if (servers == LS_DNS_SERVERS) {
+				fprintf(stderr,
+					"libresockd: too many servers\n");
 				return 2;
-			have_server = 1;
+			}
+			if (parse_ip_option("server", val, server[servers]) !=
+			    0)
+				return 2;
+			servers++;
 		} else if (strcmp(opt, "-m") == 0) {
 			if (parse_ip_option("netmask", val, netmask) != 0)
 				return 2;
@@ -506,7 +518,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "libresockd: bad netmask or gateway\n");
 		return 2;
 	}
-	if (by_name && !have_server && !use_dhcp) {
+	if (by_name && servers == 0 && !use_dhcp) {
 		fprintf(stderr, "libresockd: %s needs a DNS server (use -d)\n",
 			target);
 		return 2;
@@ -532,9 +544,9 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	setup.dns = &dns;
-	setup.have_server = have_server;
-	if (have_server)
-		memcpy(setup.server, server, 4);
+	setup.servers = servers;
+	if (servers > 0)
+		memcpy(setup.server, server, sizeof(server));
 	if (target != NULL && by_name)
 		setup.name = name;
 	else if (target != NULL)

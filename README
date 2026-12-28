@@ -21,6 +21,9 @@ in include/libresock and the daemon in apps/.
 There is also a small DNS resolver, ls_dns_init/ls_dns_resolve/
 ls_dns_tick.  It looks up A records, retries, and caches answers.
 A truncated UDP reply is asked for again over TCP.
+ls_dns_add_server adds up to two more servers, tried when one is silent
+or fails.  ls_dns_cancel drops pending lookups.  "No such name" and "no
+address" are cached if the reply says for how long (RFC 2308).
 
 The DHCP client, ls_dhcp_start/ls_dhcp_tick, gets an address, netmask
 and gateway, checks by ARP that the address is free, and renews the
@@ -88,9 +91,8 @@ Limitations
   - 4 datagrams can be reassembled at once, each for up to 30 seconds; a
     fifth replaces the oldest, and overlapping fragments drop the whole
     datagram.  Broadcasts are neither reassembled nor fragmented.
-  - DNS is A records only, from one server.  A reply over TCP may be at
-    most 4096 bytes.  Pending lookups cannot be cancelled, and failed
-    lookups are not cached.
+  - DNS is A records only, from at most 3 servers, each lookup starting
+    with the first.  A reply over TCP may be at most 4096 bytes.
   - DHCP takes the first offer, uses one router and one DNS server, and
     never sends RELEASE.
   - Path MTU discovery (RFC 1191) is for TCP only and relies on ICMP:
@@ -214,6 +216,8 @@ otherwise.  Give the address of a TCP server:
 Or give a host name, and name a DNS server with -d:
 
   ./libresockd -g 10.0.0.1 -d 1.1.1.1 -c example.com:80 tap0
+
+-d may be given up to 3 times.
 
 If this times out, a VPN on the host (Cloudflare WARP, for example) may
 be taking the forwarded traffic around the NAT rule.  Disconnect it and

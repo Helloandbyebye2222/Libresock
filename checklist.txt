@@ -566,11 +566,11 @@ Step 4: Routing table
   [x] Done when: two subnets are reached through two gateways
 
 Step 5: DNS
-  [ ] Several servers, trying the next when one does not answer
-  [ ] Cancel a pending lookup
-  [ ] Cache failed lookups (RFC 2308)
-  [ ] Unit tests
-  [ ] Done when: a lookup succeeds with the first server down
+  [x] Several servers, trying the next when one does not answer
+  [x] Cancel a pending lookup
+  [x] Cache failed lookups (RFC 2308)
+  [x] Unit tests
+  [x] Done when: a lookup succeeds with the first server down
 
 Step 6: DHCP
   [ ] Pass every DNS server in the lease to the resolver

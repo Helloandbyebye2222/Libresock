@@ -12,6 +12,7 @@
 #define HDR_LEN	   12
 #define TYPE_A	   1
 #define TYPE_CNAME 5
+#define TYPE_SOA   6
 #define CLASS_IN   1
 
 static int lower(int c)
@@ -114,6 +115,61 @@ static int read_name(const unsigned char *msg, size_t len, size_t *pos,
 	return 0;
 }
 
+/* Is name equal to zone or below it?  The root zone is "". */
+static int within(const char *name, const char *zone)
+{
+	size_t n = strlen(name), z = strlen(zone);
+
+	if (z == 0)
+		return 1;
+	return n >= z && strcmp(name + n - z, zone) == 0 &&
+	       (n == z || name[n - z - 1] == '.');
+}
+
+/*
+ * How long "no such name" or "no address" for name may be cached: the
+ * lower of the TTL and the MINIMUM of the SOA record in the authority
+ * section (RFC 2308), but no more than max.  0 if there is none.
+ */
+static uint32_t negative_ttl(const unsigned char *msg, size_t len, size_t pos,
+			     unsigned int count, const char *name, uint32_t max)
+{
+	char owner[LS_DNS_MAX_NAME + 1], skip[LS_DNS_MAX_NAME + 1];
+
+	for (; count > 0; count--) {
+		unsigned int type, class;
+		uint32_t ttl, minimum;
+		size_t rdlen, at, end;
+
+		if (read_name(msg, len, &pos, owner) != 0 || len - pos < 10)
+			return 0;
+		type = get16(msg + pos);
+		class = get16(msg + pos + 2);
+		ttl = get32(msg + pos + 4);
+		rdlen = get16(msg + pos + 8);
+		pos += 10;
+		if (rdlen > len - pos)
+			return 0;
+		at = pos;
+		end = pos += rdlen;
+		if (type != TYPE_SOA || class != CLASS_IN ||
+		    !within(name, owner))
+			continue;
+		/* MNAME, RNAME, then five numbers ending in MINIMUM. */
+		if (read_name(msg, len, &at, skip) != 0 ||
+		    read_name(msg, len, &at, skip) != 0 || end < at ||
+		    end - at != 20)
+			return 0;
+		minimum = get32(msg + at + 16);
+		if (ttl > 0x7fffffffu || minimum > 0x7fffffffu)
+			return 0;
+		if (minimum < ttl)
+			ttl = minimum;
+		return ttl < max ? ttl : max;
+	}
+	return 0;
+}
+
 enum ls_dns_status ls_dns_parse_reply(const unsigned char *msg, size_t len,
 				      unsigned int id, const char *name,
 				      struct ls_dns_answer *answer)
@@ -122,6 +178,8 @@ enum ls_dns_status ls_dns_parse_reply(const unsigned char *msg, size_t len,
 	size_t pos = HDR_LEN, rdlen, rdata;
 	unsigned int count, type, class;
 	uint32_t ttl, lowest = 0xffffffffu;
+	enum ls_dns_status status;
+	int missing; /* the name does not exist */
 
 	/* A response to a standard query, repeating our one question. */
 	if (len < HDR_LEN || get16(msg) != id || (msg[2] & 0xf8) != 0x80 ||
@@ -135,22 +193,26 @@ enum ls_dns_status ls_dns_parse_reply(const unsigned char *msg, size_t len,
 
 	if (msg[2] & 0x02)
 		return LS_DNS_TRUNCATED;
-	if ((msg[3] & 0x0f) == 3)
-		return LS_DNS_NO_NAME;
-	if (msg[3] & 0x0f)
+	missing = (msg[3] & 0x0f) == 3;
+	if (!missing && (msg[3] & 0x0f))
 		return LS_DNS_SERVER_FAILURE;
+	status = missing ? LS_DNS_NO_NAME : LS_DNS_NO_ADDRESS;
 
-	/* Follow CNAME records, in the order sent, to the A record. */
+	/*
+	 * Follow CNAME records, in the order sent, to the A record.  A
+	 * damaged record spoils an answer, but not "no such name", which
+	 * is then just not cached.
+	 */
 	for (count = get16(msg + 6); count > 0; count--) {
 		if (read_name(msg, len, &pos, owner) != 0 || len - pos < 10)
-			return LS_DNS_BAD;
+			goto damaged;
 		type = get16(msg + pos);
 		class = get16(msg + pos + 2);
 		ttl = get32(msg + pos + 4);
 		rdlen = get16(msg + pos + 8);
 		pos += 10;
 		if (rdlen > len - pos)
-			return LS_DNS_BAD;
+			goto damaged;
 		rdata = pos;
 		pos += rdlen;
 		if (class != CLASS_IN || strcmp(owner, current) != 0 ||
@@ -161,6 +223,8 @@ enum ls_dns_status ls_dns_parse_reply(const unsigned char *msg, size_t len,
 		if (ttl < lowest)
 			lowest = ttl;
 		if (type == TYPE_A) {
+			if (missing)
+				continue;
 			if (rdlen != 4)
 				return LS_DNS_BAD;
 			memcpy(answer->ip, msg + rdata, 4);
@@ -168,7 +232,15 @@ enum ls_dns_status ls_dns_parse_reply(const unsigned char *msg, size_t len,
 			return LS_DNS_OK;
 		}
 		if (read_name(msg, len, &rdata, current) != 0 || rdata != pos)
-			return LS_DNS_BAD;
+			goto damaged;
 	}
-	return LS_DNS_NO_ADDRESS;
+	answer->ttl =
+		negative_ttl(msg, len, pos, get16(msg + 8), current, lowest);
+	return status;
+
+damaged:
+	if (!missing)
+		return LS_DNS_BAD;
+	answer->ttl = 0;
+	return status;
 }

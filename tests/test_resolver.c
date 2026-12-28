@@ -30,6 +30,7 @@ static int bad, queries, loss, results;
 static unsigned char query[600]; /* last DNS message sent */
 static size_t query_len;
 static unsigned int query_port;
+static unsigned char query_to[4];
 static enum ls_dns_status last;
 static unsigned char last_ip[4];
 static char last_name[LS_DNS_MAX_NAME + 1];
@@ -41,6 +42,7 @@ static int fake_xmit(void *ctx, const unsigned char *f, size_t len)
 	if (f[12] != 8 || f[13] != 0 || len < 42)
 		return 0; /* ARP */
 	queries++;
+	memcpy(query_to, f + 30, 4);
 	query_port = ((unsigned int)f[34] << 8) | f[35];
 	query_len = (((size_t)f[38] << 8) | f[39]) - 8;
 	memcpy(query, f + 42, query_len);
@@ -266,8 +268,104 @@ static void test_loss(void)
 	CHECK(good >= 198);
 }
 
+static const unsigned char second[4] = { 10, 0, 0, 5 };
+
+/* Two servers, both with a known MAC address. */
+static void setup_two(void)
+{
+	setup();
+	nif.arp.entry[1] = nif.arp.entry[0];
+	memcpy(nif.arp.entry[1].ip, second, 4);
+	CHECK(ls_dns_add_server(&dns, second) == 0);
+	CHECK(ls_dns_add_server(&dns, second) == 0 && dns.servers == 2);
+}
+
+/* Done when: a lookup succeeds with the first server down. */
+static void test_first_down(void)
+{
+	setup_two();
+	CHECK(ls_dns_resolve(&dns, "a.io", done, NULL, 0) == 0);
+	CHECK(memcmp(query_to, server, 4) == 0);
+	answer(second, 53, 0, 0, 60, 9, 10); /* not asked yet */
+	CHECK(results == 0);
+	ls_dns_tick(&dns, 1000);
+	CHECK(queries == 2 && memcmp(query_to, second, 4) == 0);
+	answer(second, 53, 0, 0, 60, 4, 1010);
+	CHECK(results == 1 && last == LS_DNS_OK && last_ip[3] == 4);
+}
+
+static void test_server_failure(void)
+{
+	setup_two();
+	CHECK(ls_dns_resolve(&dns, "a.io", done, NULL, 0) == 0);
+	answer(server, 53, 0, 2, 0, 0, 10);
+	/* The second is asked at once. */
+	CHECK(results == 0 && queries == 2);
+	CHECK(memcmp(query_to, second, 4) == 0);
+	answer(server, 53, 0, 2, 0, 0, 11); /* a duplicate */
+	CHECK(results == 0 && queries == 2);
+	answer(second, 53, 0, 5, 0, 0, 20);
+	CHECK(results == 1 && last == LS_DNS_SERVER_FAILURE);
+}
+
+static void test_cancel(void)
+{
+	int a, b, i;
+
+	setup();
+	CHECK(ls_dns_resolve(&dns, "a.io", done, &a, 0) == 0);
+	CHECK(ls_dns_resolve(&dns, "b.io", done, &b, 0) == 0);
+	CHECK(ls_dns_cancel(&dns, done, &a) == 1);
+	CHECK(ls_dns_cancel(&dns, done, &a) == 0);
+	ls_dns_tick(&dns, 7000);
+	CHECK(results == 1 && strcmp(last_name, "b.io") == 0);
+	for (i = 0; i < LS_UDP_PORTS; i++)
+		CHECK(nif.udp[i].port == 0);
+}
+
+/* "No such name" with an SOA record: cached for its MINIMUM, 30 s. */
+static void test_negative_cache(void)
+{
+	static const unsigned char soa[] = { 0xc0, 12, 0,  6, 0, 1, 0, 0, 1,
+					     0,	   0,  22, 0, 0, 0, 0, 0, 1,
+					     0,	   0,  0,  1, 0, 0, 0, 1, 0,
+					     0,	   0,  1,  0, 0, 0, 30 };
+	unsigned char m[600];
+	struct ls_dns_answer got;
+	unsigned char seg[700] = { 0, 53 };
+	size_t len;
+
+	setup();
+	CHECK(ls_dns_resolve(&dns, "a.io", done, NULL, 0) == 0);
+	memcpy(m, query, query_len);
+	m[2] = 0x81;
+	m[3] = 0x83;
+	m[9] = 1; /* one authority record */
+	memcpy(m + query_len, soa, sizeof(soa));
+	len = query_len + sizeof(soa);
+	CHECK(ls_dns_parse_reply(m, len, ((unsigned int)m[0] << 8) | m[1],
+				 "a.io", &got) == LS_DNS_NO_NAME);
+	CHECK(got.ttl == 30);
+	memcpy(seg + 8, m, len);
+	seg[2] = (unsigned char)(query_port >> 8);
+	seg[3] = (unsigned char)query_port;
+	seg[4] = (unsigned char)((len + 8) >> 8);
+	seg[5] = (unsigned char)(len + 8);
+	ls_udp_input(&nif, server, nif.ip, seg, len + 8, 0);
+	CHECK(results == 1 && last == LS_DNS_NO_NAME);
+	CHECK(ls_dns_resolve(&dns, "a.io", done, NULL, 29000) == 0);
+	ls_dns_tick(&dns, 29001);
+	CHECK(results == 2 && last == LS_DNS_NO_NAME && queries == 1);
+	CHECK(ls_dns_resolve(&dns, "a.io", done, NULL, 30000) == 0);
+	CHECK(queries == 2);
+}
+
 int main(void)
 {
+	test_first_down();
+	test_server_failure();
+	test_cancel();
+	test_negative_cache();
 	test_arp_delay();
 	test_retry_and_timeout();
 	test_forged();
