@@ -515,10 +515,21 @@ Step 2: ICMP errors (RFC 1122, RFC 5927)
   [x] Done when: sending to a closed UDP port is reported
 
 Step 3: Address announcement and conflicts (RFC 5227)
-  [ ] Announce the address by ARP once it is configured
-  [ ] Detect another host using it, and defend or give it up
-  [ ] With DHCP, decline an address that is given up
-  [ ] Unit tests
+  [ ] Announce the address by ARP once it is configured: two
+      broadcast announcements, 2 s apart; not again on a renewal
+  [ ] Detect another host using it: an ARP packet with our address as
+      sender and another MAC
+  [ ] Defend it with one announcement; give it up on a second conflict
+      within 10 s
+  [ ] When giving up, reset TCP connections before clearing the address
+  [ ] With DHCP, decline an address that is given up, then start again
+      after the usual 10 s wait
+  [ ] With a fixed address, libresockd reports the conflict and exits
+  [ ] Unit tests: announcements, one defence, giving up, a later
+      conflict defended again, our own frames ignored, DECLINE
+  [ ] Update README
+  [ ] Done when: a second host claiming the address is answered once,
+      and a repeated claim makes us give the address up
 
 Step 4: Keep fuzz findings in GitHub Actions
   [ ] Upload crash files as artifacts when a fuzz run fails
