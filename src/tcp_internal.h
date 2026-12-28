@@ -63,6 +63,30 @@ void ls_tcp_send_synack(struct ls_netif *nif, struct ls_tcp_conn *c,
 			ls_time_t now);
 void ls_tcp_send_syn(struct ls_netif *nif, struct ls_tcp_conn *c,
 		     ls_time_t now);
+/* The SYN-ACK for a handshake that has no connection yet. */
+void ls_tcp_send_half_synack(struct ls_netif *nif, const struct ls_tcp_syn *s,
+			     ls_time_t now);
+/* Read the options of a SYN into s. */
+void ls_tcp_parse_syn(struct ls_tcp_syn *s, const unsigned char *seg,
+		      size_t hlen, ls_time_t now);
+/* Copy what a SYN said to its connection. */
+void ls_tcp_take_syn(struct ls_tcp_conn *c, const struct ls_tcp_syn *s);
+/* The option of this kind in a segment's header, or NULL. */
+const unsigned char *ls_tcp_option(const unsigned char *seg, size_t hlen,
+				   unsigned int kind);
+/*
+ * A segment that belongs to no connection.  If it completes a handshake,
+ * returns the new connection, in SYN-RCVD, to take the segment in;
+ * otherwise deals with it and returns NULL.
+ */
+struct ls_tcp_conn *ls_tcp_passive(struct ls_netif *nif,
+				   const unsigned char *src,
+				   const unsigned char *seg, size_t hlen,
+				   size_t dlen, ls_time_t now);
+void ls_tcp_syn_tick(struct ls_netif *nif, ls_time_t now);
+/* Stop listening on port: reset the handshakes in progress. */
+void ls_tcp_syn_unlisten(struct ls_netif *nif, unsigned int port,
+			 ls_time_t now);
 /* The MSS to start with towards ip, never above the peer's. */
 unsigned int ls_tcp_pmtu_mss(const struct ls_netif *nif,
 			     const unsigned char *ip, unsigned int peer_mss);

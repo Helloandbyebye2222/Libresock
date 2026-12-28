@@ -23,8 +23,6 @@ static void report_closed(struct ls_netif *nif, struct ls_tcp_conn *c,
 
 void ls_tcp_destroy(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
-	if (c->state == LS_TCP_SYN_RCVD && !c->active)
-		c->handler = NULL; /* the application never saw it */
 	report_closed(nif, c, now);
 	c->state = LS_TCP_FREE;
 }
@@ -124,21 +122,12 @@ void ls_tcp_abort(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 int ls_tcp_unlisten(struct ls_netif *nif, unsigned int port, ls_time_t now)
 {
 	struct ls_tcp_listener *l;
-	int i;
 
 	l = port != 0 ? ls_tcp_listener(nif, port) : NULL;
 	if (l == NULL)
 		return -1;
 	l->port = 0;
-	for (i = 0; i < LS_TCP_CONNS; i++) {
-		struct ls_tcp_conn *c = &nif->tcp[i];
-
-		if (c->state != LS_TCP_SYN_RCVD || c->active ||
-		    c->local_port != port)
-			continue;
-		reset_peer(nif, c, now);
-		ls_tcp_destroy(nif, c, now);
-	}
+	ls_tcp_syn_unlisten(nif, port, now);
 	return 0;
 }
 
@@ -344,6 +333,8 @@ void ls_tcp_abort_all(struct ls_netif *nif, ls_time_t now)
 {
 	int i;
 
+	memset(nif->tcp_syn, 0, sizeof(nif->tcp_syn));
+	nif->tcp_cookie_until = 0;
 	for (i = 0; i < LS_TCP_CONNS; i++) {
 		struct ls_tcp_conn *c = &nif->tcp[i];
 
@@ -382,6 +373,7 @@ void ls_tcp_tick(struct ls_netif *nif, ls_time_t now)
 {
 	int i;
 
+	ls_tcp_syn_tick(nif, now);
 	for (i = 0; i < LS_TCP_CONNS; i++) {
 		struct ls_tcp_conn *c = &nif->tcp[i];
 

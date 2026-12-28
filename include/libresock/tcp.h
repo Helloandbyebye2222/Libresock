@@ -20,16 +20,25 @@
 #ifndef LS_TCP_CONNS
 #define LS_TCP_CONNS 16
 #endif
-#define LS_TCP_LISTENERS  8
-#define LS_TCP_PMTUS	  16	 /* remembered paths */
-#define LS_TCP_PROBE_WAIT 600000 /* before trying a larger size again */
-#define LS_TCP_PROBE_GAP  5000	 /* after a probe was not answered */
-#define LS_TCP_PROBE_STEP 32	 /* close enough: stop searching */
-#define LS_TCP_BH_TRY	  2	 /* timeouts before trying small segments */
-#define LS_TCP_BH_GIVE_UP 5	 /* timeouts before blaming something else */
-#define LS_TCP_SECRET_LEN 16
-#define LS_TCP_EPHEMERAL  49152 /* first local port for connect */
-#define LS_TCP_MSS	  1460
+#define LS_TCP_LISTENERS 8
+/*
+ * Incoming handshakes not yet completed are held apart from the
+ * connections.  When all these are taken, SYN cookies are used.
+ */
+#ifndef LS_TCP_SYNS
+#define LS_TCP_SYNS 32
+#endif
+#define LS_TCP_SYN_RETRIES 5	  /* times a SYN-ACK is sent again */
+#define LS_TCP_COOKIE_SLOT 64000  /* ms; a cookie lasts one or two */
+#define LS_TCP_PMTUS	   16	  /* remembered paths */
+#define LS_TCP_PROBE_WAIT  600000 /* before trying a larger size again */
+#define LS_TCP_PROBE_GAP   5000	  /* after a probe was not answered */
+#define LS_TCP_PROBE_STEP  32	  /* close enough: stop searching */
+#define LS_TCP_BH_TRY	   2	  /* timeouts before trying small segments */
+#define LS_TCP_BH_GIVE_UP  5	  /* timeouts before blaming something else */
+#define LS_TCP_SECRET_LEN  16
+#define LS_TCP_EPHEMERAL   49152 /* first local port for connect */
+#define LS_TCP_MSS	   1460
 #ifndef LS_TCP_WINDOW
 #define LS_TCP_WINDOW 65536 /* receive buffer */
 #endif
@@ -119,6 +128,25 @@ struct ls_tcp_listener {
 	unsigned int port; /* 0 means the slot is free */
 	ls_tcp_handler handler;
 	void *ctx;
+};
+
+/*
+ * A SYN we answered and whose handshake is not complete: what the SYN
+ * said, and our SYN-ACK's retransmission.
+ */
+struct ls_tcp_syn {
+	int used;
+	unsigned char ip[4];
+	unsigned int port, local_port;
+	uint32_t iss, irs; /* our first sequence number and the peer's */
+	unsigned int peer_mss;
+	int sack_ok, wscale_ok, ts_ok;
+	unsigned int snd_shift;
+	uint32_t ts_recent;
+	ls_time_t ts_recent_at;
+	ls_time_t timer; /* when the SYN-ACK last went */
+	int sent;	 /* times it went */
+	int retries;	 /* of those, after a timeout */
 };
 
 /* Data received beyond a gap: sequence numbers [start, end). */

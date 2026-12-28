@@ -477,13 +477,14 @@ Each finished step is ticked here, then committed and pushed.
 Fuzzing is run in GitHub Actions only.
 
 Step 1: SYN flood protection
-  [ ] Keep half-open passive connections in a small queue of their own,
+  [x] Keep half-open passive connections in a small queue of their own,
       outside the connection table
-  [ ] Replace the oldest entry when the queue is full
-  [ ] Keep the peer's MSS, window scale, SACK and timestamp options
-  [ ] Unit tests, including a flood followed by a real connection
-  [ ] Optional after that: SYN cookies
-  [ ] Done when: a flood of SYNs does not stop a real client connecting
+  [x] When the queue is full, answer with a SYN cookie and keep the
+      entries already waiting
+  [x] Keep the peer's MSS, window scale, SACK and timestamp options
+  [x] Unit tests, including a flood followed by a real connection
+  [x] SYN cookies
+  [x] Done when: a flood of SYNs does not stop a real client connecting
 
 Step 2: ICMP errors (RFC 1122, RFC 5927)
   [ ] Check that the quoted packet is one of ours

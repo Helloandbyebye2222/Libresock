@@ -86,15 +86,15 @@ static size_t syn_options(unsigned char *p, int sack, int wscale)
 }
 
 /* Our clock, and the peer's latest value (0 on a first SYN). */
-static size_t ts_option(unsigned char *p, const struct ls_tcp_conn *c,
+static size_t ts_option(unsigned char *p, uint32_t offset, uint32_t recent,
 			ls_time_t now)
 {
 	p[0] = 1; /* padding */
 	p[1] = 1;
 	p[2] = 8;
 	p[3] = 10;
-	put32(p + 4, (uint32_t)now + c->ts_offset);
-	put32(p + 8, c->ts_recent);
+	put32(p + 4, (uint32_t)now + offset);
+	put32(p + 8, recent);
 	return TS_LEN;
 }
 
@@ -140,7 +140,7 @@ static void segment(struct ls_netif *nif, struct ls_tcp_conn *c, uint32_t seq,
 	if (flags & SYN)
 		olen = syn_options(opts, c->sack_ok, c->wscale_ok);
 	if (c->ts_ok)
-		olen += ts_option(opts + olen, c, now);
+		olen += ts_option(opts + olen, c->ts_offset, c->ts_recent, now);
 	/* Blocks only on empty segments, so data need not shrink. */
 	if (!(flags & SYN) && dlen == 0)
 		olen += sack_option(opts + olen, c);
@@ -180,12 +180,28 @@ void ls_tcp_send_synack(struct ls_netif *nif, struct ls_tcp_conn *c,
 	segment(nif, c, c->snd_una, SYN | ACK, NULL, 0, now);
 }
 
+void ls_tcp_send_half_synack(struct ls_netif *nif, const struct ls_tcp_syn *s,
+			     ls_time_t now)
+{
+	unsigned char opts[12 + TS_LEN];
+	size_t olen = syn_options(opts, s->sack_ok, s->wscale_ok);
+
+	if (s->ts_ok)
+		olen += ts_option(
+			opts + olen,
+			ls_tcp_ts_offset(nif, s->local_port, s->ip, s->port),
+			s->ts_recent, now);
+	emit_data(nif, s->ip, s->local_port, s->port, s->iss, s->irs + 1,
+		  SYN | ACK, LS_TCP_WINDOW < 0xffff ? LS_TCP_WINDOW : 0xffff,
+		  opts, olen, NULL, 0, now);
+}
+
 void ls_tcp_send_syn(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now)
 {
 	unsigned char opts[12 + TS_LEN];
 	size_t olen = syn_options(opts, 1, 1);
 
-	olen += ts_option(opts + olen, c, now);
+	olen += ts_option(opts + olen, c->ts_offset, c->ts_recent, now);
 
 	c->timer = now;
 	/*

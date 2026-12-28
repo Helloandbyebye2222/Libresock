@@ -39,6 +39,8 @@ struct ls_netif {
 	struct ls_udp_port udp[LS_UDP_PORTS];
 	struct ls_tcp_listener tcp_listen[LS_TCP_LISTENERS];
 	struct ls_tcp_conn tcp[LS_TCP_CONNS];
+	struct ls_tcp_syn tcp_syn[LS_TCP_SYNS];
+	ls_time_t tcp_cookie_until; /* cookies are accepted before this */
 	struct ls_tcp_pmtu tcp_pmtu[LS_TCP_PMTUS];
 	/* ms after a reduction before probing again; may be changed */
 	ls_time_t tcp_probe_wait;

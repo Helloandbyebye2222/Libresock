@@ -234,7 +234,7 @@ static void test_scaling(void)
 
 	/* Too large a shift counts as 14. */
 	open_scaled(20);
-	CHECK(nif[1].tcp[0].snd_shift == 14);
+	CHECK(nif[1].tcp_syn[0].snd_shift == 14);
 }
 
 /* A full buffer in flight, every other segment of the first 30 lost. */

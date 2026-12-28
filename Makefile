@@ -13,7 +13,7 @@ LIB      = libresock.a
 DAEMON   = libresockd
 LIBOBJS  = src/tap.o src/dump.o src/ether.o src/arp.o \
 	  src/checksum.o src/ip.o src/ip_reasm.o src/icmp.o src/udp.o src/tcp.o \
-	  src/tcp_input.o src/tcp_output.o \
+	  src/tcp_input.o src/tcp_output.o src/tcp_syn.o \
 	  src/tcp_cc.o src/tcp_pmtu.o src/tcp_sack.o \
 	  src/siphash.o src/dns.o \
 	  src/dns_resolver.o src/dhcp.o \
@@ -42,7 +42,7 @@ TESTS    = tests/test_dump tests/test_arp tests/test_ip tests/test_udp tests/tes
 	  tests/test_dhcp_client tests/test_sack tests/test_reasm \
 	  tests/test_simopen tests/test_dnstcp \
 	  tests/test_ts tests/test_nagle \
-	  tests/test_abort tests/test_keepalive
+	  tests/test_abort tests/test_keepalive tests/test_synflood
 TESTOBJS = $(TESTS:=.o)
 
 $(TESTS): %: %.o $(LIB)
@@ -69,6 +69,7 @@ check: $(TESTS)
 	./tests/test_nagle
 	./tests/test_abort
 	./tests/test_keepalive
+	./tests/test_synflood
 
 # libFuzzer targets, built from the sources so that all of it is
 # instrumented.
@@ -79,7 +80,8 @@ FUZZ_CFLAGS = -std=gnu89 -Wall -Wextra -g -O1 \
 FUZZ_TIME   = 30
 # Two connections, to clear less for each input, and small buffers, so
 # that they wrap.
-FUZZ_DEFS   = -DLS_TCP_CONNS=2 -DLS_TCP_WINDOW=4096 -DLS_TCP_SNDBUF=4096
+FUZZ_DEFS   = -DLS_TCP_CONNS=2 -DLS_TCP_WINDOW=4096 -DLS_TCP_SNDBUF=4096 \
+	      -DLS_TCP_SYNS=2
 FUZZERS     = fuzz/fuzz_ether fuzz/fuzz_dns fuzz/fuzz_dhcp \
 	      fuzz/fuzz_reasm
 LIBSRCS     = $(LIBOBJS:.o=.c)

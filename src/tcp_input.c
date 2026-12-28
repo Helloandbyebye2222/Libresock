@@ -75,8 +75,8 @@ static void ooo_merge(struct ls_tcp_conn *c)
  * The option of this kind, or NULL.  Its length byte is checked against
  * the header.
  */
-static const unsigned char *find_option(const unsigned char *seg, size_t hlen,
-					unsigned int kind)
+const unsigned char *ls_tcp_option(const unsigned char *seg, size_t hlen,
+				   unsigned int kind)
 {
 	size_t i = LS_TCP_HDR_LEN;
 
@@ -94,27 +94,37 @@ static const unsigned char *find_option(const unsigned char *seg, size_t hlen,
 	return NULL;
 }
 
-/* Take the options of a SYN. */
-static void syn_options(struct ls_tcp_conn *c, const unsigned char *seg,
-			size_t hlen, ls_time_t now)
+void ls_tcp_parse_syn(struct ls_tcp_syn *s, const unsigned char *seg,
+		      size_t hlen, ls_time_t now)
 {
-	const unsigned char *o = find_option(seg, hlen, 2);
+	const unsigned char *o = ls_tcp_option(seg, hlen, 2);
 	unsigned int mss = o != NULL && o[1] == 4 ? get16(o + 2) : 0;
 
 	if (mss == 0)
 		mss = DEFAULT_MSS;
-	c->peer_mss = mss < LS_TCP_MSS ? mss : LS_TCP_MSS;
-	o = find_option(seg, hlen, 4);
-	c->sack_ok = o != NULL && o[1] == 2;
-	o = find_option(seg, hlen, 3);
-	c->wscale_ok = o != NULL && o[1] == 3;
+	s->peer_mss = mss < LS_TCP_MSS ? mss : LS_TCP_MSS;
+	o = ls_tcp_option(seg, hlen, 4);
+	s->sack_ok = o != NULL && o[1] == 2;
+	o = ls_tcp_option(seg, hlen, 3);
+	s->wscale_ok = o != NULL && o[1] == 3;
 	/* RFC 7323: a larger shift than 14 is taken as 14. */
-	c->snd_shift = c->wscale_ok ? (o[2] < 14 ? o[2] : 14) : 0;
+	s->snd_shift = s->wscale_ok ? (o[2] < 14 ? o[2] : 14) : 0;
 	/* Not with a tiny MSS, which the option would use up. */
-	o = find_option(seg, hlen, 8);
-	c->ts_ok = o != NULL && o[1] == 10 && c->peer_mss > 2 * TS_LEN;
-	c->ts_recent = c->ts_ok ? get32(o + 2) : 0;
-	c->ts_recent_at = now;
+	o = ls_tcp_option(seg, hlen, 8);
+	s->ts_ok = o != NULL && o[1] == 10 && s->peer_mss > 2 * TS_LEN;
+	s->ts_recent = s->ts_ok ? get32(o + 2) : 0;
+	s->ts_recent_at = now;
+}
+
+void ls_tcp_take_syn(struct ls_tcp_conn *c, const struct ls_tcp_syn *s)
+{
+	c->peer_mss = s->peer_mss;
+	c->sack_ok = s->sack_ok;
+	c->wscale_ok = s->wscale_ok;
+	c->snd_shift = s->snd_shift;
+	c->ts_ok = s->ts_ok;
+	c->ts_recent = s->ts_recent;
+	c->ts_recent_at = s->ts_recent_at;
 }
 
 /* The timestamp option of a later segment, or NULL. */
@@ -125,7 +135,7 @@ static const unsigned char *timestamp(const struct ls_tcp_conn *c,
 
 	if (!c->ts_ok)
 		return NULL;
-	o = find_option(seg, hlen, 8);
+	o = ls_tcp_option(seg, hlen, 8);
 	return o != NULL && o[1] == 10 ? o : NULL;
 }
 
@@ -156,7 +166,7 @@ static void note_timestamp(struct ls_tcp_conn *c, const unsigned char *seg,
 static int sack_input(struct ls_tcp_conn *c, const unsigned char *seg,
 		      size_t hlen)
 {
-	const unsigned char *o = find_option(seg, hlen, 5);
+	const unsigned char *o = ls_tcp_option(seg, hlen, 5);
 	uint32_t start, end, top;
 	unsigned int i;
 	int news = 0;
@@ -243,6 +253,7 @@ static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
 	unsigned int flags = seg[13];
 	uint32_t seq = get32(seg + 4);
 	uint32_t ack = get32(seg + 8);
+	struct ls_tcp_syn syn;
 
 	if ((flags & ACK) && ack != c->snd_nxt) {
 		if (!(flags & RST))
@@ -261,7 +272,8 @@ static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
 		return;
 
 	c->rcv_nxt = seq + 1; /* data on a SYN is sent again */
-	syn_options(c, seg, hlen, now);
+	ls_tcp_parse_syn(&syn, seg, hlen, now);
+	ls_tcp_take_syn(c, &syn);
 	ls_tcp_pmtu_start(nif, c, now);
 	if (flags & ACK) {
 		connected(nif, c, seg, now);
@@ -270,55 +282,6 @@ static void syn_sent_input(struct ls_netif *nif, struct ls_tcp_conn *c,
 	/* Both ends sent a SYN (RFC 9293 section 3.5). */
 	c->state = LS_TCP_SYN_RCVD;
 	c->rtt_timing = 0; /* our sequence number is sent again */
-	ls_tcp_send_synack(nif, c, now);
-}
-
-/* A segment that belongs to no connection. */
-static void unknown(struct ls_netif *nif, const unsigned char *src,
-		    const unsigned char *seg, size_t hlen, size_t dlen,
-		    ls_time_t now)
-{
-	unsigned int sport = get16(seg);
-	unsigned int dport = get16(seg + 2);
-	unsigned int flags = seg[13];
-	uint32_t seq = get32(seg + 4);
-	struct ls_tcp_listener *l = ls_tcp_listener(nif, dport);
-	struct ls_tcp_conn *c;
-
-	if (flags & RST)
-		return;
-	if (flags & ACK) {
-		ls_tcp_send_rst(nif, src, dport, sport, get32(seg + 8), 0, RST,
-				now);
-		return;
-	}
-	if (l == NULL) {
-		seq += (uint32_t)dlen + !!(flags & SYN) + !!(flags & FIN);
-		ls_tcp_send_rst(nif, src, dport, sport, 0, seq, RST | ACK, now);
-		return;
-	}
-	if (!(flags & SYN) || (flags & FIN))
-		return;
-	c = ls_tcp_new_conn(nif);
-	if (c == NULL)
-		return; /* full: the peer will try again */
-
-	memset(c, 0, sizeof(*c));
-	c->state = LS_TCP_SYN_RCVD;
-	c->serial = ++nif->tcp_serial;
-	memcpy(c->ip, src, 4);
-	c->port = sport;
-	c->local_port = dport;
-	c->rcv_nxt = seq + 1;
-	c->snd_una = ls_tcp_isn(nif, dport, src, sport, now);
-	c->snd_nxt = c->snd_una + 1;
-	c->ts_offset = ls_tcp_ts_offset(nif, dport, src, sport);
-	syn_options(c, seg, hlen, now);
-	ls_tcp_pmtu_start(nif, c, now);
-	c->rto = LS_TCP_INIT_RTO;
-	ls_tcp_rtt_begin(c, c->snd_nxt, now);
-	c->handler = l->handler;
-	c->ctx = l->ctx;
 	ls_tcp_send_synack(nif, c, now);
 }
 
@@ -361,8 +324,9 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			c = t;
 	}
 	if (c == NULL) {
-		unknown(nif, src, seg, hlen, dlen, now);
-		return;
+		c = ls_tcp_passive(nif, src, seg, hlen, dlen, now);
+		if (c == NULL)
+			return;
 	}
 
 	serial = c->serial;

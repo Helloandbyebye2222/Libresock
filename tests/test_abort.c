@@ -234,9 +234,9 @@ static void test_unlisten(void)
 	step(1, 0, 1); /* ARP request */
 	step(0, 0, 1); /* ARP reply */
 	step(1, 0, 1); /* SYN */
-	CHECK(nif[1].tcp[0].state == LS_TCP_SYN_RCVD);
+	CHECK(nif[1].tcp_syn[0].used);
 	CHECK(ls_tcp_unlisten(&nif[1], 7, 1) == 0);
-	CHECK(nif[1].tcp[0].state == LS_TCP_FREE);
+	CHECK(!nif[1].tcp_syn[0].used);
 	flush(1);
 	CHECK(seen[1][LS_TCP_ACCEPT] == 0 && seen[1][LS_TCP_CLOSED] == 0);
 	CHECK(seen[0][LS_TCP_CLOSED] == 1 && conn[0]->state == LS_TCP_FREE);

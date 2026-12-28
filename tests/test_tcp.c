@@ -775,8 +775,8 @@ int main(void)
 	sent_count = 0;
 	for (i = 1; i < 2000; i++)
 		ls_tcp_tick(&nif, i * 100);
-	CHECK(sent_count == LS_TCP_RETRIES && closes == 0);
-	CHECK(nif.tcp[0].state == LS_TCP_FREE);
+	CHECK(sent_count == LS_TCP_SYN_RETRIES && closes == 0);
+	CHECK(!nif.tcp_syn[0].used && nif.tcp[0].state == LS_TCP_FREE);
 
 	/* The timeout follows the measured round trip (RFC 6298). */
 	{
@@ -785,7 +785,7 @@ int main(void)
 		reset();
 		feed(9, 1000, 0, SYN, 0, 0, 0);
 		n = S_SEQ + 1;
-		CHECK(nif.tcp[0].rto == LS_TCP_INIT_RTO);
+		CHECK(nif.tcp_syn[0].used && nif.tcp_syn[0].sent == 1);
 		feed(9, 1001, n, ACK, 0, 0, 400);
 		CHECK(conn->srtt == 400 && conn->rttvar == 200);
 		CHECK(conn->rto == 1200);
