@@ -541,8 +541,14 @@ Release 0.12
 Not in 0.12
   IPv6, UDP path MTU
 
-Moved out of 0.12, still to do
-  [ ] Upload crash files as artifacts when a CI fuzz run fails
-  [ ] Cache the fuzz corpus between runs
-  [ ] Correct the ls_tcp_connect comment: the peer may be reached
+
+libresock 0.13 checklist
+========================
+
+Step 1: Keep fuzz findings in GitHub Actions
+  [x] Upload crash files as artifacts when a CI fuzz run fails
+  [x] Cache the fuzz corpus between runs
+
+Step 2: Cleanup
+  [x] Correct the ls_tcp_connect comment: the peer may be reached
       through the gateway

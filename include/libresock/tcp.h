@@ -264,11 +264,14 @@ int ls_tcp_listen(struct ls_netif *nif, unsigned int port,
 int ls_tcp_unlisten(struct ls_netif *nif, unsigned int port, ls_time_t now);
 
 /*
- * Open a connection to ip:port, which must be on the local network.
- * Returns the connection, or NULL if no secret is set, the address or
- * port is invalid, or the table is full.  The handler is never called from inside this
- * function: it later gets LS_TCP_CONNECTED, or LS_TCP_CLOSED with
- * c->error saying why.  ls_tcp_close before then gives up.
+ * Open a connection to ip:port, on the local network or through the
+ * gateway.  Returns the connection, or NULL if no secret is set, the
+ * address or port is invalid, or the table is full.  The route is not
+ * checked: without one nothing is sent, and the attempt fails later.
+ * ls_ip_next_hop tells beforehand.  The handler is never called from
+ * inside this function: it later gets LS_TCP_CONNECTED, or
+ * LS_TCP_CLOSED with c->error saying why.  ls_tcp_close before then
+ * gives up.
  */
 struct ls_tcp_conn *ls_tcp_connect(struct ls_netif *nif,
 				   const unsigned char *ip, unsigned int port,
