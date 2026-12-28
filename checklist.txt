@@ -468,3 +468,52 @@ Release 0.11
 
 Not in 0.11
   IPv6, UDP path MTU
+
+
+libresock 0.12 checklist
+========================
+
+Each finished step is ticked here, then committed and pushed.
+Fuzzing is run in GitHub Actions only.
+
+Step 1: SYN flood protection
+  [ ] Keep half-open passive connections in a small queue of their own,
+      outside the connection table
+  [ ] Replace the oldest entry when the queue is full
+  [ ] Keep the peer's MSS, window scale, SACK and timestamp options
+  [ ] Unit tests, including a flood followed by a real connection
+  [ ] Optional after that: SYN cookies
+  [ ] Done when: a flood of SYNs does not stop a real client connecting
+
+Step 2: ICMP errors (RFC 1122, RFC 5927)
+  [ ] Check that the quoted packet is one of ours
+  [ ] TCP: treat unreachable messages for open connections as soft
+      errors
+  [ ] TCP: decide which errors end a connection attempt early
+  [ ] UDP: report port and host unreachable to the sender
+  [ ] Unit tests, including forged and truncated messages
+  [ ] Done when: sending to a closed UDP port is reported
+
+Step 3: Address announcement and conflicts (RFC 5227)
+  [ ] Announce the address by ARP once it is configured
+  [ ] Detect another host using it, and defend or give it up
+  [ ] With DHCP, decline an address that is given up
+  [ ] Unit tests
+
+Step 4: Keep fuzz findings in GitHub Actions
+  [ ] Upload crash files as artifacts when a fuzz run fails
+  [ ] Cache the corpus between runs
+
+Step 5: Cleanup
+  [ ] Correct the ls_tcp_connect comment: the peer may be reached
+      through the gateway
+
+Release 0.12
+  [ ] All tests pass with gcc and clang
+  [ ] Run the tests under AddressSanitizer
+  [ ] make format-check passes
+  [ ] Update README
+  [ ] Tag version 0.12
+
+Not in 0.12
+  IPv6, UDP path MTU
