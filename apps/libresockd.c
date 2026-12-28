@@ -162,6 +162,8 @@ static const char *tcp_error(enum ls_tcp_error error)
 		return "reset";
 	case LS_TCP_ADDR_LOST:
 		return "address lost";
+	case LS_TCP_UNREACHABLE:
+		return "unreachable";
 	default:
 		return "closed";
 	}
