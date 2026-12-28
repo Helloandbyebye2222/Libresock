@@ -43,9 +43,11 @@ ls_tcp_abort resets one connection and frees it at once, and
 ls_tcp_unlisten stops accepting on a port.
 
 A handshake waits in a queue of its own, not in the connection table,
-until the peer completes it.  When the 256 places are taken, new SYNs
-are answered with SYN cookies, so a flood of them does not keep real
-clients out.
+until the peer completes it.  There are 256 places that are never taken
+from their owners, and 256 more in a rolling queue, where a new SYN
+replaces a random entry once it is full.  Sequence numbers there are SYN
+cookies, so a replaced peer can still connect, and a flood of SYNs does
+not keep real clients out.
 
 Keepalive is off unless ls_tcp_set_keepalive turns it on: an idle
 connection is then probed, and closed if nothing answers.
@@ -85,9 +87,11 @@ Limitations
     protection.  The
     retransmission timeout follows
     RFC 6298, but with a 200 ms floor.
-  - A SYN-ACK is sent again 5 times, over 47 seconds.  A SYN cookie is
-    never sent again: if the ACK that returns it is lost and the peer
-    waits for us to speak first, we do not learn of the connection.
+  - A SYN-ACK is sent again 5 times, over 47 seconds.  A SYN cookie does
+    not last in the same way: once a flood has pushed its handshake out of
+    the rolling queue, the SYN-ACK is not sent again.  If the ACK is then
+    lost and the peer waits for us to speak first, we do not learn of the
+    connection.
     Cookies keep the peer's window scale and SACK, round its MSS down to
     one of 8 sizes, and are accepted for 64 to 128 seconds.  For up to
     128 seconds after a cookie is sent, a segment with data or FIN that
@@ -122,9 +126,9 @@ allocate it, rather than putting it on the stack.  To change the sizes
 
   make CPPFLAGS="-Iinclude -DLS_TCP_WINDOW=8192 -DLS_TCP_SNDBUF=8192"
 
-LS_TCP_CONNS sets the number of connections, and LS_TCP_SYNS the number
-of handshakes that can wait.  Programs using the library
-must be compiled with the same settings.
+LS_TCP_CONNS sets the number of connections, and LS_TCP_SYNS and
+LS_TCP_ROLLING_SYNS the number of handshakes that can wait.  Programs
+using the library must be compiled with the same settings.
 
 The code is formatted with clang-format, using the rules in
 .clang-format:

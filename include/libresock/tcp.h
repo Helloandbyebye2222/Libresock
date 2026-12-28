@@ -23,11 +23,18 @@
 #define LS_TCP_LISTENERS 8
 /*
  * Incoming handshakes not yet completed are held apart from the
- * connections.  When all these are taken, SYN cookies are used.
+ * connections.  The first LS_TCP_SYNS places are never taken from their
+ * owners.  Later ones go to a rolling queue, with SYN cookies as sequence
+ * numbers, where a new SYN may replace any of them: the cookie still
+ * lets the peer's ACK through.  Both must be at least 1.
  */
 #ifndef LS_TCP_SYNS
 #define LS_TCP_SYNS 256
 #endif
+#ifndef LS_TCP_ROLLING_SYNS
+#define LS_TCP_ROLLING_SYNS 256
+#endif
+#define LS_TCP_ALL_SYNS	   (LS_TCP_SYNS + LS_TCP_ROLLING_SYNS)
 #define LS_TCP_SYN_RETRIES 5	  /* times a SYN-ACK is sent again */
 #define LS_TCP_COOKIE_SLOT 64000  /* ms; a cookie lasts one or two */
 #define LS_TCP_PMTUS	   16	  /* remembered paths */

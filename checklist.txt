@@ -498,12 +498,12 @@ Step 1b: SYN cookie limits
 
 Step 2: ICMP errors (RFC 1122, RFC 5927)
   Part A: the remaining SYN cookie limit
-  [ ] A rolling queue of 256 more handshakes, with cookies as sequence
+  [x] A rolling queue of 256 more handshakes, with cookies as sequence
       numbers, so that their SYN-ACKs are sent again
-  [ ] When it is full, a new SYN replaces a random entry; the first
+  [x] When it is full, a new SYN replaces a random entry; the first
       queue still never pushes anyone out
-  [ ] Unit tests: a server that speaks first, eviction and replacement
-  [ ] Update README
+  [x] Unit tests: a server that speaks first, eviction and replacement
+  [x] Update README
 
   Part B: ICMP errors
   [ ] Check that the quoted packet is one of ours

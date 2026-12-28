@@ -78,10 +78,10 @@ FUZZ_CFLAGS = -std=gnu89 -Wall -Wextra -g -O1 \
 	      -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all
 # seconds for each target
 FUZZ_TIME   = 30
-# Two connections, to clear less for each input, and small buffers, so
-# that they wrap.
+# Two connections, to clear less for each input, small buffers, so that
+# they wrap, and short SYN queues, so that they fill.
 FUZZ_DEFS   = -DLS_TCP_CONNS=2 -DLS_TCP_WINDOW=4096 -DLS_TCP_SNDBUF=4096 \
-	      -DLS_TCP_SYNS=2
+	      -DLS_TCP_SYNS=2 -DLS_TCP_ROLLING_SYNS=2
 FUZZERS     = fuzz/fuzz_ether fuzz/fuzz_dns fuzz/fuzz_dhcp \
 	      fuzz/fuzz_reasm
 LIBSRCS     = $(LIBOBJS:.o=.c)

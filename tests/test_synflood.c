@@ -158,7 +158,7 @@ static int queued(void)
 {
 	int i, n = 0;
 
-	for (i = 0; i < LS_TCP_SYNS; i++)
+	for (i = 0; i < LS_TCP_ALL_SYNS; i++)
 		n += nif[1].tcp_syn[i].used;
 	return n;
 }
@@ -179,6 +179,19 @@ static void flood(unsigned int n, ls_time_t now)
 	for (i = 0; i < n; i++)
 		forge(2000 + i, SYN, 100 + i, 0, now);
 	count[0] = 0; /* nobody answers the SYN-ACKs */
+}
+
+/*
+ * Drop the client's entry from the queue, as more SYNs would, so that
+ * only its cookie is left.
+ */
+static void forget_client(void)
+{
+	int i;
+
+	for (i = 0; i < LS_TCP_ALL_SYNS; i++)
+		if (nif[1].tcp_syn[i].port == conn[0]->local_port)
+			nif[1].tcp_syn[i].used = 0;
 }
 
 /* A listener and a client whose SYN has not left the wire yet. */
@@ -230,21 +243,23 @@ static void test_queue(void)
 }
 
 /* The client gets through a flood, and keeps its options. */
-static void test_flood(ls_time_t delay)
+static void test_flood(ls_time_t delay, int forgotten)
 {
 	begin();
 	flood(LS_TCP_SYNS * 4, 10);
-	CHECK(queued() == LS_TCP_SYNS && connections() == 0);
+	CHECK(queued() == LS_TCP_ALL_SYNS && connections() == 0);
 	connect_client(20);
 	while (step(1, 0, 20)) /* the SYN */
 		;
+	if (forgotten)
+		forget_client();
 	flush(20 + delay);
 	CHECK(seen[0][LS_TCP_CONNECTED] == 1 && seen[1][LS_TCP_ACCEPT] == 1);
 	CHECK(conn[1] != NULL && conn[1]->state == LS_TCP_ESTABLISHED);
 	CHECK(conn[1]->sack_ok && conn[1]->wscale_ok && conn[1]->ts_ok);
 	CHECK(conn[1]->snd_shift == LS_TCP_WSCALE);
 	CHECK(conn[1]->peer_mss == 1460);
-	CHECK(queued() == LS_TCP_SYNS);
+	CHECK(queued() == LS_TCP_ALL_SYNS - 1);
 	ls_tcp_send(&nif[0], conn[0], data, 4000, 20 + delay);
 	flush(20 + delay);
 	CHECK(conn[1]->rcv_len == 4000);
@@ -267,6 +282,7 @@ static void test_bad_cookie(void)
 	connect_client(20);
 	while (step(1, 0, 20))
 		;
+	forget_client();
 	flush(20 + 3 * (ls_time_t)LS_TCP_COOKIE_SLOT);
 	CHECK(seen[1][LS_TCP_ACCEPT] == 0 && connections() == 0);
 	CHECK(seen[0][LS_TCP_CLOSED] == 1);
@@ -287,6 +303,7 @@ static void lose_cookie_ack(void)
 		;
 	while (step(1, 1, 20)) /* the ACK */
 		;
+	forget_client();
 	CHECK(seen[0][LS_TCP_CONNECTED] == 1 && connections() == 0);
 }
 
@@ -344,8 +361,9 @@ static void test_early_fin(void)
 }
 
 /*
- * The limit that remains: a client that waits for us to speak first has
- * nothing to send again.  Once cookies are old, its data is reset.
+ * The limit that remains: once forgotten, a client that waits for us to
+ * speak first has nothing to send again.  When cookies are old, its data
+ * is reset.
  */
 static void test_server_speaks_first(void)
 {
@@ -358,6 +376,71 @@ static void test_server_speaks_first(void)
 	ls_tcp_send(&nif[0], conn[0], data, 10, late);
 	flush(late);
 	CHECK(seen[0][LS_TCP_CLOSED] == 1 && connections() == 0);
+}
+
+/*
+ * While the handshake is still queued, the SYN-ACK comes again and the
+ * client answers, without having anything to say.
+ */
+static void test_resent_synack(void)
+{
+	begin();
+	flood(LS_TCP_SYNS, 10);
+	connect_client(20);
+	while (step(1, 0, 20)) /* the SYN */
+		;
+	while (step(0, 0, 20)) /* the SYN-ACK */
+		;
+	while (step(1, 1, 20)) /* the ACK */
+		;
+	CHECK(queued() == LS_TCP_SYNS + 1 && connections() == 0);
+	ls_tcp_tick(&nif[1], 1020);
+	flush(1020);
+	CHECK(seen[1][LS_TCP_ACCEPT] == 1 && conn[1] != NULL);
+}
+
+/* New SYNs replace rolling entries only, and their cookies still work. */
+static void test_rolling(void)
+{
+	uint32_t iss = 0;
+	int i, kept = 0;
+
+	begin();
+	flood(LS_TCP_SYNS, 10);
+	connect_client(20);
+	while (step(1, 0, 20)) /* the SYN */
+		;
+	while (step(0, 0, 20)) /* the SYN-ACK */
+		;
+	while (step(1, 1, 20)) /* the ACK */
+		;
+	for (i = 0; i < LS_TCP_ROLLING_SYNS * 16; i++)
+		forge(10000 + i, SYN, 1, 0, 30);
+	count[0] = 0;
+	CHECK(queued() == LS_TCP_ALL_SYNS);
+	for (i = 0; i < LS_TCP_SYNS; i++)
+		kept += nif[1].tcp_syn[i].port == 2000 + (unsigned int)i;
+	CHECK(kept == LS_TCP_SYNS);
+	for (i = 0; i < LS_TCP_ALL_SYNS; i++)
+		CHECK(nif[1].tcp_syn[i].port != conn[0]->local_port);
+	ls_tcp_send(&nif[0], conn[0], data, 10, 40);
+	flush(40);
+	CHECK(seen[1][LS_TCP_ACCEPT] == 1 && conn[1] != NULL);
+	CHECK(conn[1] != NULL && conn[1]->rcv_len == 10);
+
+	/* A new SYN for a rolling entry gets a cookie too. */
+	begin();
+	flood(LS_TCP_SYNS, 10);
+	forge(5000, SYN, 1, 0, 20);
+	forge(5000, SYN, 9, 0, 20);
+	for (i = 0; i < LS_TCP_ALL_SYNS; i++) {
+		if (nif[1].tcp_syn[i].port == 5000) {
+			iss = nif[1].tcp_syn[i].iss;
+			nif[1].tcp_syn[i].used = 0;
+		}
+	}
+	forge(5000, ACK, 10, iss + 1, 30);
+	CHECK(connections() == 1);
 }
 
 /* With every connection taken, a handshake waits in the queue. */
@@ -387,13 +470,16 @@ static void test_full_table(void)
 int main(void)
 {
 	test_queue();
-	test_flood(0);
-	test_flood(LS_TCP_COOKIE_SLOT); /* from the slot before */
+	test_flood(0, 0);
+	test_flood(0, 1);
+	test_flood(LS_TCP_COOKIE_SLOT, 1); /* from the slot before */
 	test_bad_cookie();
 	test_lost_ack();
 	test_out_of_order();
 	test_early_fin();
 	test_server_speaks_first();
+	test_resent_synack();
+	test_rolling();
 	test_full_table();
 	if (bad)
 		return 1;

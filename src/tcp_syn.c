@@ -45,16 +45,19 @@ static uint32_t cookie(const struct ls_netif *nif, const struct ls_tcp_syn *s,
 	return (slot & 1) << 31 | data << MAC_BITS | (mac & MAC_MASK);
 }
 
-/* Answer a SYN without keeping anything about it. */
-static void send_cookie(struct ls_netif *nif, struct ls_tcp_syn *s,
-			ls_time_t now)
+/*
+ * Make our sequence number a cookie, so that the ACK is good even once
+ * the handshake is forgotten.  Returns 0 if it cannot be one.
+ */
+static int make_cookie(struct ls_netif *nif, struct ls_tcp_syn *s,
+		       ls_time_t now)
 {
 	unsigned int i = 7;
 	uint32_t data;
 
 	/* An MSS below the table's cannot be written down. */
 	if (s->peer_mss < cookie_mss[0])
-		return;
+		return 0;
 	while (cookie_mss[i] > s->peer_mss)
 		i--;
 	data = (uint32_t)i << 5 |
@@ -62,7 +65,7 @@ static void send_cookie(struct ls_netif *nif, struct ls_tcp_syn *s,
 	       (uint32_t)s->sack_ok;
 	s->iss = cookie(nif, s, (uint32_t)(now / LS_TCP_COOKIE_SLOT), data);
 	nif->tcp_cookie_until = now + 2 * (ls_time_t)LS_TCP_COOKIE_SLOT;
-	ls_tcp_send_half_synack(nif, s, now);
+	return 1;
 }
 
 /*
@@ -138,7 +141,7 @@ static struct ls_tcp_syn *find(struct ls_netif *nif, const unsigned char *ip,
 {
 	int i;
 
-	for (i = 0; i < LS_TCP_SYNS; i++) {
+	for (i = 0; i < LS_TCP_ALL_SYNS; i++) {
 		struct ls_tcp_syn *s = &nif->tcp_syn[i];
 
 		if (s->used && s->port == port && s->local_port == local_port &&
@@ -162,7 +165,7 @@ static void syn_input(struct ls_netif *nif, const struct ls_tcp_syn *key,
 		      size_t hlen, ls_time_t now)
 {
 	struct ls_tcp_syn syn = *key;
-	int i;
+	int i, rolling;
 
 	syn.irs = get32(seg + 4);
 	if (s != NULL && s->irs == syn.irs) {
@@ -173,16 +176,23 @@ static void syn_input(struct ls_netif *nif, const struct ls_tcp_syn *key,
 	if (ls_tcp_new_conn(nif) == NULL)
 		return;
 	ls_tcp_parse_syn(&syn, seg, hlen, now);
-	for (i = 0; s == NULL && i < LS_TCP_SYNS; i++)
+	/* The first free place; the rolling queue comes last. */
+	for (i = 0; s == NULL && i < LS_TCP_ALL_SYNS; i++)
 		if (!nif->tcp_syn[i].used)
 			s = &nif->tcp_syn[i];
-	if (s == NULL) {
-		/* Full.  Nobody waiting is pushed out. */
-		send_cookie(nif, &syn, now);
-		return;
-	}
+	rolling = s == NULL || s - nif->tcp_syn >= LS_TCP_SYNS;
 	syn.used = 1;
-	syn.iss = ls_tcp_isn(nif, syn.local_port, syn.ip, syn.port, now);
+	if (!rolling)
+		syn.iss =
+			ls_tcp_isn(nif, syn.local_port, syn.ip, syn.port, now);
+	else if (!make_cookie(nif, &syn, now))
+		return;
+	/*
+	 * Full: replace one of the rolling queue.  The cookie is a keyed
+	 * hash, so a peer cannot tell which.
+	 */
+	if (s == NULL)
+		s = &nif->tcp_syn[LS_TCP_SYNS + syn.iss % LS_TCP_ROLLING_SYNS];
 	*s = syn;
 	send_queued(nif, s, now);
 }
@@ -273,7 +283,7 @@ void ls_tcp_syn_tick(struct ls_netif *nif, ls_time_t now)
 {
 	int i;
 
-	for (i = 0; i < LS_TCP_SYNS; i++) {
+	for (i = 0; i < LS_TCP_ALL_SYNS; i++) {
 		struct ls_tcp_syn *s = &nif->tcp_syn[i];
 		ls_time_t wait;
 
@@ -297,7 +307,7 @@ void ls_tcp_syn_unlisten(struct ls_netif *nif, unsigned int port, ls_time_t now)
 {
 	int i;
 
-	for (i = 0; i < LS_TCP_SYNS; i++) {
+	for (i = 0; i < LS_TCP_ALL_SYNS; i++) {
 		struct ls_tcp_syn *s = &nif->tcp_syn[i];
 
 		if (!s->used || s->local_port != port)
