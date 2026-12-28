@@ -24,7 +24,8 @@ void ls_ip_tick(struct ls_netif *nif, ls_time_t now);
 
 /*
  * The address whose MAC a packet for dst is sent to: dst itself if it is
- * on our subnet, else the gateway.  NULL if there is no route.
+ * on our subnet, else a gateway: see ls_netif_add_route.  NULL if there
+ * is no route.
  */
 const unsigned char *ls_ip_next_hop(const struct ls_netif *nif,
 				    const unsigned char *dst);

@@ -560,10 +560,10 @@ Step 3: Probe fixed addresses (RFC 5227)
   [x] Done when: a fixed address that is in use is never taken
 
 Step 4: Routing table
-  [ ] A small table of routes, with longest prefix match
-  [ ] Keep ls_netif_set_route for one netmask and gateway
-  [ ] Unit tests: overlapping prefixes, default route, no route
-  [ ] Done when: two subnets are reached through two gateways
+  [x] A small table of routes, with longest prefix match
+  [x] Keep ls_netif_set_route for one netmask and gateway
+  [x] Unit tests: overlapping prefixes, default route, no route
+  [x] Done when: two subnets are reached through two gateways
 
 Step 5: DNS
   [ ] Several servers, trying the next when one does not answer

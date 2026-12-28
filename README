@@ -35,6 +35,9 @@ once.  A second claim within 10 seconds makes us reset the connections
 and give it up: nif.arp_lost is set, the DHCP client declines the
 address and asks again, and libresockd with a fixed address exits.
 
+ls_netif_add_route sends a prefix through a gateway of its own; the
+longest matching prefix wins.
+
 A packet for a next hop whose MAC address is not yet known is held and
 sent when the ARP reply arrives.
 
@@ -77,8 +80,9 @@ trip times and to reject old segments.
 
 Limitations
 -----------
-  - No IPv6.  Routing is one netmask and one
-    default gateway.
+  - No IPv6.
+  - At most 8 routes besides our subnet and the default gateway, and no
+    ICMP redirects.  libresockd has options only for those two.
   - At most 48 packets wait for ARP, 45 for any one next hop, each for up
     to 3 seconds.  Any more are dropped.
   - 4 datagrams can be reassembled at once, each for up to 30 seconds; a

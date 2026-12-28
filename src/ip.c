@@ -28,19 +28,6 @@ static int subnet_broadcast(const struct ls_netif *nif, const unsigned char *ip)
 	return 1;
 }
 
-const unsigned char *ls_ip_next_hop(const struct ls_netif *nif,
-				    const unsigned char *dst)
-{
-	static const unsigned char none[4] = { 0 };
-	int i;
-
-	for (i = 0; i < 4; i++)
-		if ((dst[i] ^ nif->ip[i]) & nif->netmask[i])
-			return memcmp(nif->gateway, none, 4) != 0 ? nif->gateway
-								  : NULL;
-	return dst;
-}
-
 /* Reject sources we must never reply to. */
 static int bad_source(const struct ls_netif *nif, const unsigned char *ip)
 {

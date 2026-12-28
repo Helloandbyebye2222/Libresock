@@ -23,12 +23,21 @@
 #define LS_ETH_P_IP  0x0800
 #define LS_ETH_P_ARP 0x0806
 
+#define LS_ROUTES 8
+
+struct ls_route {
+	int len; /* prefix length, 1 to 32; 0: the slot is free */
+	unsigned char dst[4];
+	unsigned char gateway[4];
+};
+
 /* One network interface.  Addresses are stored in network byte order. */
 struct ls_netif {
 	unsigned char mac[LS_ETH_ALEN];
-	unsigned char ip[4];	  /* all zero: unconfigured */
-	unsigned char netmask[4]; /* all zero: every host is on-link */
-	unsigned char gateway[4]; /* all zero: no gateway */
+	unsigned char ip[4];		  /* all zero: unconfigured */
+	unsigned char netmask[4];	  /* all zero: every host is on-link */
+	unsigned char gateway[4];	  /* all zero: no gateway */
+	struct ls_route route[LS_ROUTES]; /* see ls_netif_add_route */
 	/* Transmit a complete frame.  Returns 0, or -1 on error. */
 	int (*xmit)(void *ctx, const unsigned char *frame, size_t len);
 	void *ctx;
@@ -76,6 +85,22 @@ void ls_netif_init(struct ls_netif *nif, const unsigned char *mac,
  */
 int ls_netif_set_route(struct ls_netif *nif, const unsigned char *netmask,
 		       const unsigned char *gateway);
+
+/*
+ * Route dst/len, with len from 1 to 32, through gateway, which must be
+ * another host on our subnet: set that first, with ls_netif_set_route.
+ * The longest matching prefix wins, our own subnet over a route of the
+ * same length, and the default gateway matches what nothing else does.
+ * A route to a prefix already there replaces it.  Returns 0, or -1 if
+ * an argument is invalid (dst has bits beyond len) or the table is full.
+ * Routes outlast a change of address, but one whose gateway is then off
+ * our subnet is not used.
+ */
+int ls_netif_add_route(struct ls_netif *nif, const unsigned char *dst, int len,
+		       const unsigned char *gateway);
+
+/* Remove the route to dst/len.  Returns 0, or -1 if there is none. */
+int ls_netif_del_route(struct ls_netif *nif, const unsigned char *dst, int len);
 
 /* Handle one received frame.  now is a monotonic time in milliseconds. */
 void ls_ether_input(struct ls_netif *nif, const unsigned char *frame,
