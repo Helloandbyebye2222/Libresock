@@ -531,20 +531,18 @@ Step 3: Address announcement and conflicts (RFC 5227)
   [x] Done when: a second host claiming the address is answered once,
       and a repeated claim makes us give the address up
 
-Step 4: Keep fuzz findings in GitHub Actions
-  [ ] Upload crash files as artifacts when a fuzz run fails
-  [ ] Cache the corpus between runs
-
-Step 5: Cleanup
-  [ ] Correct the ls_tcp_connect comment: the peer may be reached
-      through the gateway
-
 Release 0.12
-  [ ] All tests pass with gcc and clang
-  [ ] Run the tests under AddressSanitizer
-  [ ] make format-check passes
-  [ ] Update README
-  [ ] Tag version 0.12
+  [x] All tests pass with gcc and clang
+  [x] Run the tests under AddressSanitizer
+  [x] make format-check passes
+  [x] Update README
+  [x] Tag version 0.12
 
 Not in 0.12
   IPv6, UDP path MTU
+
+Moved out of 0.12, still to do
+  [ ] Upload crash files as artifacts when a CI fuzz run fails
+  [ ] Cache the fuzz corpus between runs
+  [ ] Correct the ls_tcp_connect comment: the peer may be reached
+      through the gateway
