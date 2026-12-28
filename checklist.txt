@@ -497,6 +497,15 @@ Step 1b: SYN cookie limits
       lost still connects
 
 Step 2: ICMP errors (RFC 1122, RFC 5927)
+  Part A: the remaining SYN cookie limit
+  [ ] A rolling queue of 256 more handshakes, with cookies as sequence
+      numbers, so that their SYN-ACKs are sent again
+  [ ] When it is full, a new SYN replaces a random entry; the first
+      queue still never pushes anyone out
+  [ ] Unit tests: a server that speaks first, eviction and replacement
+  [ ] Update README
+
+  Part B: ICMP errors
   [ ] Check that the quoted packet is one of ours
   [ ] TCP: treat unreachable messages for open connections as soft
       errors
