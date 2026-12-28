@@ -279,7 +279,7 @@ static void resolved(struct ls_netif *nif, const char *name,
 	connect_to(nif, ip, now);
 }
 
-/* What -D has to finish once there is an address. */
+/* What has to be finished once there is an address. */
 struct setup {
 	struct ls_dns *dns;
 	unsigned char server[4]; /* -d, else from the lease */
@@ -305,13 +305,33 @@ static int start_dns(struct ls_dns *dns, struct ls_netif *nif,
 	return 0;
 }
 
+/* The interface has its address: start the DNS resolver and -c. */
+static void have_address(struct ls_netif *nif, const unsigned char *lease_dns,
+			 struct setup *s, ls_time_t now)
+{
+	const unsigned char *server = s->have_server ? s->server : lease_dns;
+
+	if (!s->have_dns && server != NULL && server[0] != 0)
+		s->have_dns = start_dns(s->dns, nif, server) == 0;
+	if (s->started)
+		return;
+	s->started = 1;
+	if (s->peer != NULL) {
+		connect_to(nif, s->peer, now);
+	} else if (s->name != NULL &&
+		   (!s->have_dns || ls_dns_resolve(s->dns, s->name, resolved,
+						   NULL, now) != 0)) {
+		fprintf(stderr, "libresockd: cannot look up %s\n", s->name);
+		failed = 1;
+	}
+}
+
 static void dhcp_event(struct ls_netif *nif, enum ls_dhcp_event event,
 		       const struct ls_dhcp_reply *lease, ls_time_t now,
 		       void *ctx)
 {
 	struct setup *s = ctx;
 	const unsigned char *ip = nif->ip, *gw = nif->gateway;
-	const unsigned char *server;
 
 	if (event == LS_DHCP_LOST) {
 		printf("dhcp: address lost\n");
@@ -325,20 +345,7 @@ static void dhcp_event(struct ls_netif *nif, enum ls_dhcp_event event,
 	       (unsigned long)lease->lease);
 	fflush(stdout);
 
-	server = s->have_server ? s->server : lease->dns;
-	if (!s->have_dns && server[0] != 0)
-		s->have_dns = start_dns(s->dns, nif, server) == 0;
-	if (s->started)
-		return;
-	s->started = 1;
-	if (s->peer != NULL) {
-		connect_to(nif, s->peer, now);
-	} else if (s->name != NULL &&
-		   (!s->have_dns || ls_dns_resolve(s->dns, s->name, resolved,
-						   NULL, now) != 0)) {
-		fprintf(stderr, "libresockd: cannot look up %s\n", s->name);
-		failed = 1;
-	}
+	have_address(nif, lease->dns, s, now);
 }
 
 /* Parse "a.b.c.d".  Returns 0 or -1. */
@@ -390,7 +397,7 @@ int main(int argc, char **argv)
 	static const unsigned char no_ip[4] = { 0 };
 	static struct ls_dhcp dhcp;
 	static struct setup setup;
-	int use_dhcp = 0, have_route = 0;
+	int use_dhcp = 0, have_route = 0, probing = 0;
 	static unsigned char buf[2048];
 	static struct ls_netif nif;
 	const char *ifname = "tap0";
@@ -524,53 +531,35 @@ int main(int argc, char **argv)
 		fprintf(stderr, "libresockd: cannot listen\n");
 		return 1;
 	}
-	if (!use_dhcp) {
-		if (have_server && start_dns(&dns, &nif, server) != 0)
-			return 2;
-		printf("libresockd 0.12: 10.0.0.2 on %s\n", ifname);
-	} else {
+	setup.dns = &dns;
+	setup.have_server = have_server;
+	if (have_server)
+		memcpy(setup.server, server, 4);
+	if (target != NULL && by_name)
+		setup.name = name;
+	else if (target != NULL)
+		setup.peer = peer;
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+		perror("libresockd: clock_gettime");
+		return 1;
+	}
+	if (use_dhcp) {
 		unsigned char key[16];
 
-		setup.dns = &dns;
-		setup.have_server = have_server;
-		if (have_server)
-			memcpy(setup.server, server, 4);
-		if (target != NULL && by_name)
-			setup.name = name;
-		else if (target != NULL)
-			setup.peer = peer;
-		if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0 ||
-		    random_bytes(key, sizeof(key)) != 0 ||
+		if (random_bytes(key, sizeof(key)) != 0 ||
 		    ls_dhcp_start(&dhcp, &nif, key, dhcp_event, &setup,
 				  to_ms(&ts)) != 0) {
 			fprintf(stderr, "libresockd: cannot start DHCP\n");
 			return 1;
 		}
 		printf("libresockd 0.12: DHCP on %s\n", ifname);
+	} else {
+		/* No address until nobody else is seen to have it. */
+		memset(nif.ip, 0, 4);
+		ls_arp_probe_start(&nif, fixed_ip, to_ms(&ts));
+		probing = 1;
 	}
 	fflush(stdout);
-
-	if (!use_dhcp) {
-		if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
-			perror("libresockd: clock_gettime");
-			return 1;
-		}
-		ls_arp_announce(&nif, to_ms(&ts));
-	}
-
-	if (!use_dhcp && target != NULL) {
-		if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
-			perror("libresockd: clock_gettime");
-			return 1;
-		}
-		if (!by_name) {
-			connect_to(&nif, peer, to_ms(&ts));
-		} else if (ls_dns_resolve(&dns, name, resolved, NULL,
-					  to_ms(&ts)) != 0) {
-			fprintf(stderr, "libresockd: bad name %s\n", name);
-			return 2;
-		}
-	}
 
 	while (!failed) {
 		struct pollfd p;
@@ -605,6 +594,25 @@ int main(int argc, char **argv)
 			if (!lost())
 				ls_ether_input(&nif, buf, (size_t)n, now);
 		}
+		if (probing) {
+			enum ls_arp_probe_state state =
+				ls_arp_probe_tick(&nif, now);
+
+			if (state == LS_ARP_TAKEN) {
+				fprintf(stderr, "libresockd: 10.0.0.2 is"
+						" already in use\n");
+				break;
+			}
+			if (state == LS_ARP_FREE) {
+				probing = 0;
+				memcpy(nif.ip, fixed_ip, 4);
+				ls_arp_announce(&nif, now);
+				printf("libresockd 0.12: 10.0.0.2 on %s\n",
+				       ifname);
+				fflush(stdout);
+				have_address(&nif, NULL, &setup, now);
+			}
+		}
 		if (!use_dhcp && nif.arp_lost) {
 			fprintf(stderr, "libresockd: another host uses our"
 					" address\n");
@@ -615,7 +623,7 @@ int main(int argc, char **argv)
 		ls_ip_tick(&nif, now);
 		if (use_dhcp)
 			ls_dhcp_tick(&dhcp, now);
-		if (use_dhcp ? setup.have_dns : have_server)
+		if (setup.have_dns)
 			ls_dns_tick(&dns, now);
 	}
 

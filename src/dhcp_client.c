@@ -15,7 +15,6 @@
 #define REQUEST_SENDS  4
 #define RENEW_MIN_WAIT 60000
 #define SEND_RETRY     1000 /* after a failed send, as during ARP */
-#define PROBE_GAP      1000
 #define DECLINE_WAIT   10000
 #define INFINITE_LEASE 0xffffffffu
 
@@ -88,8 +87,7 @@ static void configure(struct ls_dhcp *d, ls_time_t now)
 
 static void probe(struct ls_dhcp *d, ls_time_t now)
 {
-	memcpy(d->nif->arp_probe, d->lease.ip, 4);
-	d->nif->arp_conflict = 0;
+	ls_arp_probe_start(d->nif, d->lease.ip, now);
 	enter(d, LS_DHCP_PROBING, now);
 }
 
@@ -203,21 +201,12 @@ static void decline(struct ls_dhcp *d, ls_time_t now)
 
 static void probe_tick(struct ls_dhcp *d, ls_time_t now)
 {
-	struct ls_netif *nif = d->nif;
+	enum ls_arp_probe_state state = ls_arp_probe_tick(d->nif, now);
 
-	if (nif->arp_conflict) {
+	if (state == LS_ARP_TAKEN)
 		decline(d, now);
-	} else if (now < d->next_send) {
-		return;
-	} else if (d->sends < 2) {
-		/* Our address is still 0.0.0.0, so this is a probe. */
-		ls_arp_request(nif, d->lease.ip);
-		d->next_send = now + PROBE_GAP;
-		d->sends++;
-	} else {
-		memset(nif->arp_probe, 0, 4);
+	else if (state == LS_ARP_FREE)
 		configure(d, now);
-	}
 }
 
 void ls_dhcp_tick(struct ls_dhcp *d, ls_time_t now)

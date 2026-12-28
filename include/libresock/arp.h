@@ -17,6 +17,8 @@
 #define LS_ARP_RETRY	  1000	 /* between requests for one address */
 #define LS_ARP_HOLD	  3000	 /* how long a packet waits for a reply */
 /* RFC 5227 */
+#define LS_ARP_PROBES	    2
+#define LS_ARP_PROBE_GAP    1000  /* between probes, and after the last */
 #define LS_ARP_ANNOUNCE_GAP 2000  /* between the two announcements */
 #define LS_ARP_DEFEND	    10000 /* a second claim this soon wins */
 /* Enough for the 45 fragments of the largest datagram, and a few more. */
@@ -55,6 +57,21 @@ void ls_arp_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 
 /* Broadcast a request for the MAC address of ip. */
 void ls_arp_request(struct ls_netif *nif, const unsigned char *ip);
+
+enum ls_arp_probe_state {
+	LS_ARP_PROBING,
+	LS_ARP_FREE, /* nobody answered */
+	LS_ARP_TAKEN
+};
+
+/*
+ * See whether another host has ip, before using it.  The interface must
+ * have no address.  Call ls_arp_probe_tick every 100 ms or so until it
+ * no longer returns LS_ARP_PROBING.  It sends the probes.
+ */
+void ls_arp_probe_start(struct ls_netif *nif, const unsigned char *ip,
+			ls_time_t now);
+enum ls_arp_probe_state ls_arp_probe_tick(struct ls_netif *nif, ls_time_t now);
 
 /*
  * Announce our address, which has just been configured: once now and

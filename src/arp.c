@@ -74,6 +74,34 @@ void ls_arp_request(struct ls_netif *nif, const unsigned char *ip)
 	ls_ether_output(nif, bcast, LS_ETH_P_ARP, req, sizeof(req));
 }
 
+void ls_arp_probe_start(struct ls_netif *nif, const unsigned char *ip,
+			ls_time_t now)
+{
+	memcpy(nif->arp_probe, ip, 4);
+	nif->arp_conflict = 0;
+	nif->arp_probes = 0;
+	nif->arp_probe_next = now;
+}
+
+enum ls_arp_probe_state ls_arp_probe_tick(struct ls_netif *nif, ls_time_t now)
+{
+	if (nif->arp_conflict) {
+		memset(nif->arp_probe, 0, 4);
+		return LS_ARP_TAKEN;
+	}
+	if (now < nif->arp_probe_next)
+		return LS_ARP_PROBING;
+	if (nif->arp_probes < LS_ARP_PROBES) {
+		/* Our address is still 0.0.0.0, so this is a probe. */
+		ls_arp_request(nif, nif->arp_probe);
+		nif->arp_probe_next = now + LS_ARP_PROBE_GAP;
+		nif->arp_probes++;
+		return LS_ARP_PROBING;
+	}
+	memset(nif->arp_probe, 0, 4);
+	return LS_ARP_FREE;
+}
+
 void ls_arp_announce(struct ls_netif *nif, ls_time_t now)
 {
 	nif->arp_announce = 1;

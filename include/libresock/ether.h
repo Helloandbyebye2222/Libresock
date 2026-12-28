@@ -36,6 +36,8 @@ struct ls_netif {
 	/* Set arp_conflict if anyone else claims arp_probe (if not zero). */
 	unsigned char arp_probe[4];
 	int arp_conflict;
+	int arp_probes; /* sent so far */
+	ls_time_t arp_probe_next;
 	/* Our own address: see ls_arp_announce. */
 	int arp_announce; /* a second announcement is due */
 	ls_time_t arp_announce_at;

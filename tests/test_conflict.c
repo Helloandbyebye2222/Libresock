@@ -140,8 +140,44 @@ static void test_connection(void)
 	CHECK(c != NULL && c->state == LS_TCP_FREE);
 }
 
+static void test_probe_free(void)
+{
+	ls_netif_init(&nif, mac, zero, xmit, NULL);
+	frames = 0;
+	ls_arp_probe_start(&nif, ip, 1000);
+	CHECK(ls_arp_probe_tick(&nif, 1000) == LS_ARP_PROBING);
+	/* Sent from 0.0.0.0, asking for the address. */
+	CHECK(frames == 1 && memcmp(sent + 28, zero, 4) == 0);
+	CHECK(memcmp(sent + 38, ip, 4) == 0);
+	CHECK(ls_arp_probe_tick(&nif, 1900) == LS_ARP_PROBING && frames == 1);
+	CHECK(ls_arp_probe_tick(&nif, 2000) == LS_ARP_PROBING && frames == 2);
+	CHECK(ls_arp_probe_tick(&nif, 2900) == LS_ARP_PROBING);
+	CHECK(ls_arp_probe_tick(&nif, 3000) == LS_ARP_FREE && frames == 2);
+}
+
+static void test_probe_taken(void)
+{
+	ls_netif_init(&nif, mac, zero, xmit, NULL);
+	ls_arp_probe_start(&nif, ip, 1000);
+	ls_arp_probe_tick(&nif, 1000);
+	arp(2, peer_mac, ip, 1100);
+	CHECK(ls_arp_probe_tick(&nif, 1200) == LS_ARP_TAKEN);
+}
+
+/* Another host probing for the same address. */
+static void test_probe_rival(void)
+{
+	ls_netif_init(&nif, mac, zero, xmit, NULL);
+	ls_arp_probe_start(&nif, ip, 1000);
+	arp(1, peer_mac, zero, 1100);
+	CHECK(ls_arp_probe_tick(&nif, 1200) == LS_ARP_TAKEN);
+}
+
 int main(void)
 {
+	test_probe_free();
+	test_probe_taken();
+	test_probe_rival();
 	test_announce();
 	test_own_frames();
 	test_defend(1);

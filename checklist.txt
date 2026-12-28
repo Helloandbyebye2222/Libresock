@@ -554,10 +554,10 @@ Step 2: Cleanup
       through the gateway
 
 Step 3: Probe fixed addresses (RFC 5227)
-  [ ] Move the ARP probe out of the DHCP client, so that both use it
-  [ ] libresockd with a fixed address probes before announcing it
-  [ ] Unit tests: a free address, a taken one and a rival probe
-  [ ] Done when: a fixed address that is in use is never taken
+  [x] Move the ARP probe out of the DHCP client, so that both use it
+  [x] libresockd with a fixed address probes before announcing it
+  [x] Unit tests: a free address, a taken one and a rival probe
+  [x] Done when: a fixed address that is in use is never taken
 
 Step 4: Routing table
   [ ] A small table of routes, with longest prefix match
