@@ -552,3 +552,51 @@ Step 1: Keep fuzz findings in GitHub Actions
 Step 2: Cleanup
   [x] Correct the ls_tcp_connect comment: the peer may be reached
       through the gateway
+
+Step 3: Probe fixed addresses (RFC 5227)
+  [ ] Move the ARP probe out of the DHCP client, so that both use it
+  [ ] libresockd with a fixed address probes before announcing it
+  [ ] Unit tests: a free address, a taken one and a rival probe
+  [ ] Done when: a fixed address that is in use is never taken
+
+Step 4: Routing table
+  [ ] A small table of routes, with longest prefix match
+  [ ] Keep ls_netif_set_route for one netmask and gateway
+  [ ] Unit tests: overlapping prefixes, default route, no route
+  [ ] Done when: two subnets are reached through two gateways
+
+Step 5: DNS
+  [ ] Several servers, trying the next when one does not answer
+  [ ] Cancel a pending lookup
+  [ ] Cache failed lookups (RFC 2308)
+  [ ] Unit tests
+  [ ] Done when: a lookup succeeds with the first server down
+
+Step 6: DHCP
+  [ ] Pass every DNS server in the lease to the resolver
+  [ ] Send RELEASE when asked to stop (RFC 2131)
+  [ ] Unit tests
+  [ ] Done when: libresockd releases its lease on exit
+
+Step 7: UDP path MTU discovery (RFC 1191)
+  [ ] Set Don't Fragment and remember the MTU for each destination
+  [ ] Tell the sender when a datagram is too large for the path
+  [ ] Unit tests, including forged ICMP messages
+  [ ] Done when: a lowered MTU is noticed and respected
+
+Step 8: SACK (RFC 2018, RFC 2883)
+  [ ] Send SACK blocks on data segments too
+  [ ] Report duplicate segments with D-SACK
+  [ ] Unit tests, including loss in both directions at once
+  [ ] Done when: two-way transfers recover with SACK
+
+Release 0.13
+  [ ] All tests pass with gcc and clang
+  [ ] Run the tests under AddressSanitizer
+  [ ] make format-check passes
+  [ ] Update README
+  [ ] Tag version 0.13
+
+Not in 0.13
+  IPv6 (planned for 0.14), larger ARP and reassembly limits, SYN cookie
+  limits
