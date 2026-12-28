@@ -164,7 +164,8 @@ static void test_bind(void)
 	CHECK(dhcp.state == LS_DHCP_SELECTING && lost == 0);
 
 	bind();
-	CHECK(arp_count == 2 && memcmp(nif.ip, addr, 4) == 0);
+	/* Two probes and an announcement. */
+	CHECK(arp_count == 3 && memcmp(nif.ip, addr, 4) == 0);
 	CHECK(nif.netmask[0] == 255 && nif.netmask[1] == 0);
 	CHECK(memcmp(nif.gateway, server, 4) == 0);
 }
@@ -213,6 +214,27 @@ static void test_renew(void)
 	CHECK(dhcp.state == LS_DHCP_SELECTING);
 }
 
+static void test_address_taken(void)
+{
+	int n;
+
+	bind();
+	CHECK(ls_tcp_connect(&nif, server, 80, tcp_event, NULL, now) != NULL);
+	n = dhcp_count;
+	arp_reply(addr);
+	CHECK(memcmp(nif.ip, addr, 4) == 0);
+	run(1000);
+	CHECK(dhcp.state == LS_DHCP_BOUND && lost == 0 && dhcp_count == n);
+	arp_reply(addr);
+	CHECK(memcmp(nif.ip, zero, 4) == 0 && closed == 1);
+	run(100);
+	CHECK(lost == 1 && dhcp_count == n + 1 && last() == LS_DHCP_DECLINE);
+	run(9000);
+	CHECK(dhcp_count == n + 1);
+	run(1500);
+	CHECK(last() == LS_DHCP_DISCOVER && lost == 1);
+}
+
 static void test_loss(int type, const unsigned char *ip)
 {
 	bind();
@@ -229,6 +251,7 @@ int main(void)
 	test_bind();
 	test_conflict();
 	test_renew();
+	test_address_taken();
 	test_loss(LS_DHCP_NAK, zero);
 	CHECK(dhcp.state == LS_DHCP_SELECTING);
 	test_loss(LS_DHCP_ACK, other);

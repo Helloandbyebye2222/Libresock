@@ -168,7 +168,6 @@ int main(void)
 	rejects(&nif, 19, 16);	 /* protocol length */
 	rejects(&nif, 21, 3);	 /* operation */
 	rejects(&nif, 22, 3);	 /* group sender MAC */
-	rejects(&nif, 31, 2);	 /* sender claims our IP */
 	rejects(&nif, 41, 9);	 /* for another host */
 	CHECK(ls_arp_lookup(&nif.arp, peer_ip, 0) == NULL);
 

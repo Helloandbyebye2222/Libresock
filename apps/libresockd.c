@@ -550,6 +550,14 @@ int main(int argc, char **argv)
 	}
 	fflush(stdout);
 
+	if (!use_dhcp) {
+		if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+			perror("libresockd: clock_gettime");
+			return 1;
+		}
+		ls_arp_announce(&nif, to_ms(&ts));
+	}
+
 	if (!use_dhcp && target != NULL) {
 		if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
 			perror("libresockd: clock_gettime");
@@ -596,6 +604,11 @@ int main(int argc, char **argv)
 			}
 			if (!lost())
 				ls_ether_input(&nif, buf, (size_t)n, now);
+		}
+		if (!use_dhcp && nif.arp_lost) {
+			fprintf(stderr, "libresockd: another host uses our"
+					" address\n");
+			break;
 		}
 		ls_arp_tick(&nif, now);
 		ls_tcp_tick(&nif, now);

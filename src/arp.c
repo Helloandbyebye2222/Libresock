@@ -74,6 +74,40 @@ void ls_arp_request(struct ls_netif *nif, const unsigned char *ip)
 	ls_ether_output(nif, bcast, LS_ETH_P_ARP, req, sizeof(req));
 }
 
+void ls_arp_announce(struct ls_netif *nif, ls_time_t now)
+{
+	nif->arp_announce = 1;
+	nif->arp_announce_at = now + LS_ARP_ANNOUNCE_GAP;
+	nif->arp_defended = 0;
+	nif->arp_lost = 0;
+	/* A request from our address for our address. */
+	ls_arp_request(nif, nif->ip);
+}
+
+static void give_up(struct ls_netif *nif, ls_time_t now)
+{
+	/* While we can still send from the address (RFC 5227 2.4). */
+	ls_tcp_reset_all(nif, now);
+	memset(nif->ip, 0, 4);
+	memset(nif->netmask, 0, 4);
+	memset(nif->gateway, 0, 4);
+	nif->arp_announce = 0;
+	nif->arp_lost = 1;
+	ls_tcp_abort_all(nif, now);
+}
+
+/* Another host says our address is its own. */
+static void conflict(struct ls_netif *nif, ls_time_t now)
+{
+	if (nif->arp_defended && now - nif->arp_defended_at < LS_ARP_DEFEND) {
+		give_up(nif, now);
+		return;
+	}
+	nif->arp_defended = 1;
+	nif->arp_defended_at = now;
+	ls_arp_request(nif, nif->ip);
+}
+
 const unsigned char *ls_arp_resolve(struct ls_netif *nif,
 				    const unsigned char *ip, ls_time_t now)
 {
@@ -175,6 +209,11 @@ void ls_arp_tick(struct ls_netif *nif, ls_time_t now)
 	int i, j;
 
 	drop_stale(c, now);
+	if (nif->arp_announce && now >= nif->arp_announce_at) {
+		nif->arp_announce = 0;
+		if (!ip_unset(nif->ip))
+			ls_arp_request(nif, nif->ip);
+	}
 	for (i = 0; i < c->pending_count; i++) {
 		if (now - c->pending[i].asked < LS_ARP_RETRY)
 			continue;
@@ -241,10 +280,15 @@ void ls_arp_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 	if (ip_unset(nif->ip))
 		return;
 
-	/* Drop group or empty senders, and claims on our own addresses. */
+	/* Drop group or empty senders, and our own frames. */
 	if ((sha[0] & 1) || memcmp(sha, zero, 6) == 0 ||
-	    memcmp(sha, nif->mac, 6) == 0 || memcmp(spa, nif->ip, 4) == 0)
+	    memcmp(sha, nif->mac, 6) == 0)
 		return;
+	/* Never cached or answered as a normal packet. */
+	if (memcmp(spa, nif->ip, 4) == 0) {
+		conflict(nif, now);
+		return;
+	}
 
 	for_us = memcmp(tpa, nif->ip, 4) == 0;
 

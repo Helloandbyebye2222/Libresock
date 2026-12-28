@@ -54,6 +54,8 @@ static void lose(struct ls_dhcp *d, ls_time_t now)
 	memset(nif->ip, 0, 4);
 	memset(nif->netmask, 0, 4);
 	memset(nif->gateway, 0, 4);
+	nif->arp_announce = 0;
+	nif->arp_lost = 0;
 	ls_tcp_abort_all(nif, now);
 	memset(&nif->arp, 0, sizeof(nif->arp));
 	memset(nif->tcp_pmtu, 0, sizeof(nif->tcp_pmtu));
@@ -64,6 +66,8 @@ static void configure(struct ls_dhcp *d, ls_time_t now)
 {
 	struct ls_netif *nif = d->nif;
 	unsigned char mask[4];
+	/* A renewal keeps the address: nothing new to announce. */
+	int fresh = memcmp(nif->ip, d->lease.ip, 4) != 0;
 
 	memcpy(mask, d->lease.netmask, 4);
 	if ((mask[0] | mask[1] | mask[2] | mask[3]) == 0) {
@@ -77,6 +81,8 @@ static void configure(struct ls_dhcp *d, ls_time_t now)
 	if (ls_netif_set_route(nif, mask, d->lease.router) != 0)
 		ls_netif_set_route(nif, mask, NULL);
 	enter(d, LS_DHCP_BOUND, now);
+	if (fresh)
+		ls_arp_announce(nif, now);
 	d->handler(nif, LS_DHCP_CONFIGURED, &d->lease, now, d->ctx);
 }
 
@@ -97,6 +103,9 @@ static void reply(struct ls_netif *nif, const struct ls_udp_peer *peer,
 
 	if (peer->port != LS_DHCP_SERVER_PORT ||
 	    ls_dhcp_parse(data, len, d->xid, nif->mac, &r) != 0)
+		return;
+	/* The address was just given up: the tick declines it. */
+	if (nif->arp_lost)
 		return;
 	same_server = memcmp(r.server, d->lease.server, 4) == 0;
 
@@ -177,19 +186,27 @@ static void transmit(struct ls_dhcp *d, ls_time_t deadline, ls_time_t now)
 	d->sends++;
 }
 
-static void probe_tick(struct ls_dhcp *d, ls_time_t now)
+/* Someone else has the address: tell the server, and start again. */
+static void decline(struct ls_dhcp *d, ls_time_t now)
 {
 	struct ls_netif *nif = d->nif;
 	unsigned char msg[LS_DHCP_MSG_LEN];
 	int len;
 
+	len = ls_dhcp_build(msg, sizeof(msg), LS_DHCP_DECLINE,
+			    (uint32_t)random_number(d), nif->mac, NULL,
+			    d->lease.ip, d->lease.server);
+	ls_udp_send(nif, everyone, LS_DHCP_CLIENT_PORT, LS_DHCP_SERVER_PORT,
+		    msg, (size_t)len, now);
+	restart(d, now + DECLINE_WAIT);
+}
+
+static void probe_tick(struct ls_dhcp *d, ls_time_t now)
+{
+	struct ls_netif *nif = d->nif;
+
 	if (nif->arp_conflict) {
-		len = ls_dhcp_build(msg, sizeof(msg), LS_DHCP_DECLINE,
-				    (uint32_t)random_number(d), nif->mac, NULL,
-				    d->lease.ip, d->lease.server);
-		ls_udp_send(nif, everyone, LS_DHCP_CLIENT_PORT,
-			    LS_DHCP_SERVER_PORT, msg, (size_t)len, now);
-		restart(d, now + DECLINE_WAIT);
+		decline(d, now);
 	} else if (now < d->next_send) {
 		return;
 	} else if (d->sends < 2) {
@@ -212,6 +229,11 @@ void ls_dhcp_tick(struct ls_dhcp *d, ls_time_t now)
 		return;
 	}
 	if (d->state >= LS_DHCP_BOUND) {
+		if (d->nif->arp_lost) {
+			lose(d, now);
+			decline(d, now);
+			return;
+		}
 		if (d->lease.lease == INFINITE_LEASE)
 			return;
 		/* asked moves when a REQUEST is sent, so fix these first. */

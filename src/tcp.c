@@ -329,6 +329,14 @@ struct ls_tcp_conn *ls_tcp_connect(struct ls_netif *nif,
 	return c;
 }
 
+void ls_tcp_reset_all(struct ls_netif *nif, ls_time_t now)
+{
+	int i;
+
+	for (i = 0; i < LS_TCP_CONNS; i++)
+		reset_peer(nif, &nif->tcp[i], now);
+}
+
 void ls_tcp_abort_all(struct ls_netif *nif, ls_time_t now)
 {
 	int i;

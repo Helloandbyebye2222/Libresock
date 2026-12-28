@@ -27,6 +27,12 @@ and gateway, checks by ARP that the address is free, and renews the
 lease.  If the address is lost or changes, all TCP connections are
 closed.
 
+An address is announced by ARP once it is set up (RFC 5227; for a fixed
+address, call ls_arp_announce).  If another host claims it, we defend it
+once.  A second claim within 10 seconds makes us reset the connections
+and give it up: nif.arp_lost is set, the DHCP client declines the
+address and asks again, and libresockd with a fixed address exits.
+
 A packet for a next hop whose MAC address is not yet known is held and
 sent when the ARP reply arrives.
 
@@ -69,6 +75,7 @@ trip times and to reject old segments.
 
 Limitations
 -----------
+  - A fixed address is announced, but not probed for first.
   - No IPv6.  Routing is one netmask and one
     default gateway.
   - At most 48 packets wait for ARP, 45 for any one next hop, each for up

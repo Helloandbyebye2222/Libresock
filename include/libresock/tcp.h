@@ -335,6 +335,9 @@ void ls_tcp_set_keepalive(struct ls_tcp_conn *c, ls_time_t idle, ls_time_t now);
  */
 void ls_tcp_abort(struct ls_netif *nif, struct ls_tcp_conn *c, ls_time_t now);
 
+/* Send the peer of every connection a reset, without dropping any. */
+void ls_tcp_reset_all(struct ls_netif *nif, ls_time_t now);
+
 /* Drop every connection, sending nothing: our address is gone. */
 void ls_tcp_abort_all(struct ls_netif *nif, ls_time_t now);
 

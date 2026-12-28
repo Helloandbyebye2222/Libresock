@@ -36,6 +36,12 @@ struct ls_netif {
 	/* Set arp_conflict if anyone else claims arp_probe (if not zero). */
 	unsigned char arp_probe[4];
 	int arp_conflict;
+	/* Our own address: see ls_arp_announce. */
+	int arp_announce; /* a second announcement is due */
+	ls_time_t arp_announce_at;
+	int arp_defended; /* at arp_defended_at */
+	ls_time_t arp_defended_at;
+	int arp_lost; /* another host has it, and we gave it up */
 	struct ls_udp_port udp[LS_UDP_PORTS];
 	struct ls_tcp_listener tcp_listen[LS_TCP_LISTENERS];
 	struct ls_tcp_conn tcp[LS_TCP_CONNS];

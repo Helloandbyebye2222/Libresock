@@ -16,6 +16,9 @@
 #define LS_ARP_REFRESH	  30000	 /* ask again this long before expiry */
 #define LS_ARP_RETRY	  1000	 /* between requests for one address */
 #define LS_ARP_HOLD	  3000	 /* how long a packet waits for a reply */
+/* RFC 5227 */
+#define LS_ARP_ANNOUNCE_GAP 2000  /* between the two announcements */
+#define LS_ARP_DEFEND	    10000 /* a second claim this soon wins */
 /* Enough for the 45 fragments of the largest datagram, and a few more. */
 #define LS_ARP_PENDING	  48 /* packets held in all */
 #define LS_ARP_PER_HOP	  45 /* and for one next hop */
@@ -52,6 +55,14 @@ void ls_arp_input(struct ls_netif *nif, const unsigned char *pkt, size_t len,
 
 /* Broadcast a request for the MAC address of ip. */
 void ls_arp_request(struct ls_netif *nif, const unsigned char *ip);
+
+/*
+ * Announce our address, which has just been configured: once now and
+ * again from ls_arp_tick.  If another host claims it we answer with one
+ * announcement.  A second claim within LS_ARP_DEFEND makes us give it
+ * up: connections are reset, the address is cleared and arp_lost set.
+ */
+void ls_arp_announce(struct ls_netif *nif, ls_time_t now);
 
 /* Return the MAC address cached for ip, or NULL if unknown or expired. */
 const unsigned char *ls_arp_lookup(const struct ls_arp_cache *cache,
