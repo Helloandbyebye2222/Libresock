@@ -30,9 +30,25 @@ typedef void (*ls_udp_handler)(struct ls_netif *nif,
 			       const unsigned char *data, size_t len,
 			       ls_time_t now, void *ctx);
 
+/* What ICMP said about a datagram of ours. */
+enum ls_udp_error {
+	LS_UDP_PORT_UNREACHABLE,
+	LS_UDP_HOST_UNREACHABLE /* or its network */
+};
+
+/*
+ * peer names where the datagram went and the port it was sent from.
+ * Anyone who guesses both ports can forge this, so treat it as a hint.
+ */
+typedef void (*ls_udp_error_handler)(struct ls_netif *nif,
+				     const struct ls_udp_peer *peer,
+				     enum ls_udp_error error, ls_time_t now,
+				     void *ctx);
+
 struct ls_udp_port {
 	unsigned int port; /* 0 means the slot is free */
 	ls_udp_handler handler;
+	ls_udp_error_handler error; /* may be NULL */
 	void *ctx;
 };
 
@@ -41,6 +57,21 @@ int ls_udp_bind(struct ls_netif *nif, unsigned int port, ls_udp_handler handler,
 		void *ctx);
 
 void ls_udp_unbind(struct ls_netif *nif, unsigned int port);
+
+/*
+ * Report ICMP errors for a bound port to handler, with the port's ctx.
+ * NULL stops it.  Returns 0, or -1 if nothing is bound to port.
+ */
+int ls_udp_set_error_handler(struct ls_netif *nif, unsigned int port,
+			     ls_udp_error_handler handler);
+
+/*
+ * ICMP reported error for a datagram of ours, sent to dst.  hdr is its UDP
+ * header.  Called by the ICMP code.
+ */
+void ls_udp_unreachable(struct ls_netif *nif, const unsigned char *dst,
+			const unsigned char *hdr, enum ls_udp_error error,
+			ls_time_t now);
 
 /* Send one datagram.  Returns 0, or -1 (see ls_ip_output). */
 int ls_udp_send(struct ls_netif *nif, const unsigned char *dst,

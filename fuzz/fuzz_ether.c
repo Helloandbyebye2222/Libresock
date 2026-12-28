@@ -53,6 +53,15 @@ static void udp_echo(struct ls_netif *n, const struct ls_udp_peer *peer,
 	ls_udp_send(n, peer->ip, peer->local_port, peer->port, data, len, now);
 }
 
+static void udp_error(struct ls_netif *n, const struct ls_udp_peer *peer,
+		      enum ls_udp_error error, ls_time_t now, void *ctx)
+{
+	(void)ctx;
+	if (error == LS_UDP_HOST_UNREACHABLE)
+		ls_udp_send(n, peer->ip, peer->local_port, peer->port, NULL, 0,
+			    now);
+}
+
 static void tcp_echo(struct ls_netif *n, struct ls_tcp_conn *c,
 		     enum ls_tcp_event event, ls_time_t now, void *ctx)
 {
@@ -144,6 +153,7 @@ static void setup(int configured)
 	ls_netif_set_route(&nif, netmask, peer_ip);
 	ls_tcp_set_secret(&nif, secret);
 	ls_udp_bind(&nif, ECHO_PORT, udp_echo, NULL);
+	ls_udp_set_error_handler(&nif, ECHO_PORT, udp_error);
 	ls_tcp_listen(&nif, ECHO_PORT, tcp_echo, NULL);
 
 	memcpy(arp, our_mac, 6);
@@ -231,6 +241,19 @@ static void repair(unsigned char *f, size_t len, unsigned int control)
 		if (control & FIX_SUM)
 			put16(seg + 6, 0); /* none */
 	} else if (ip[9] == LS_IP_P_ICMP && slen >= 4) {
+		/* An error quoting a packet of a connection of ours. */
+		if ((control & RELATIVE) && slen >= 36 &&
+		    (seg[0] == 11 || (seg[0] == 3 && seg[1] != 4)) &&
+		    seg[17] == LS_IP_P_TCP) {
+			const struct ls_tcp_conn *c =
+				&nif.tcp[control >> 5 & 1];
+
+			memcpy(seg + 20, our_ip, 4);
+			memcpy(seg + 24, c->ip, 4);
+			put16(seg + 28, c->local_port);
+			put16(seg + 30, c->port);
+			put32(seg + 32, get32(seg + 32) + c->snd_una);
+		}
 		if (control & FIX_SUM) {
 			put16(seg + 2, 0);
 			put16(seg + 2, ls_checksum(seg, slen));

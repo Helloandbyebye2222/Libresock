@@ -117,11 +117,12 @@ enum ls_tcp_event {
 
 /* Why a connection ended, valid during LS_TCP_CLOSED. */
 enum ls_tcp_error {
-	LS_TCP_OK,	  /* closed normally, or by us */
-	LS_TCP_REFUSED,	  /* our SYN was answered with a reset */
-	LS_TCP_RESET,	  /* the peer reset an open connection */
-	LS_TCP_TIMED_OUT, /* too many retransmissions */
-	LS_TCP_ADDR_LOST  /* our address is gone */
+	LS_TCP_OK,	   /* closed normally, or by us */
+	LS_TCP_REFUSED,	   /* our SYN was answered with a reset */
+	LS_TCP_RESET,	   /* the peer reset an open connection */
+	LS_TCP_TIMED_OUT,  /* too many retransmissions */
+	LS_TCP_ADDR_LOST,  /* our address is gone */
+	LS_TCP_UNREACHABLE /* ICMP said the peer cannot be reached */
 };
 
 struct ls_netif;
@@ -177,6 +178,8 @@ struct ls_tcp_conn {
 	ls_time_t ka_timer; /* when we last heard or probed */
 	unsigned int ka_probes;
 	enum ls_tcp_error error;
+	/* ICMP reported trouble since the peer last answered. */
+	int soft_error;
 	unsigned char ip[4]; /* peer address */
 	unsigned int port, local_port;
 	uint32_t snd_una, snd_nxt; /* oldest unacked, next to send */
@@ -305,6 +308,17 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
  */
 void ls_tcp_frag_needed(struct ls_netif *nif, const unsigned char *quote,
 			size_t len, unsigned int mtu, ls_time_t now);
+
+/*
+ * ICMP "destination unreachable" or "time exceeded" for a segment of
+ * ours, sent to dst.  seg holds at least the first 8 bytes of its TCP
+ * header.  refused is set for port and protocol unreachable, which end a
+ * connection attempt with error; anything else is only noted.  Called by
+ * the ICMP code.
+ */
+void ls_tcp_unreachable(struct ls_netif *nif, const unsigned char *dst,
+			const unsigned char *seg, int refused,
+			enum ls_tcp_error error, ls_time_t now);
 
 /*
  * Keepalive, off by default.  After idle ms without a word from the

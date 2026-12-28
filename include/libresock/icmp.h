@@ -12,7 +12,10 @@
 
 struct ls_netif;
 
-/* Handle an ICMP message received from src.  Only echo is answered. */
+/*
+ * Handle an ICMP message received from src: answer echo requests, and
+ * pass errors about our packets to TCP and UDP.
+ */
 void ls_icmp_input(struct ls_netif *nif, const unsigned char *src,
 		   const unsigned char *msg, size_t len, ls_time_t now);
 

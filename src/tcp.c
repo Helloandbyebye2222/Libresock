@@ -395,7 +395,8 @@ void ls_tcp_tick(struct ls_netif *nif, ls_time_t now)
 		if (now - c->timer < c->rto)
 			continue;
 		if (c->retries >= LS_TCP_RETRIES) {
-			c->error = LS_TCP_TIMED_OUT;
+			c->error = c->soft_error ? LS_TCP_UNREACHABLE
+						 : LS_TCP_TIMED_OUT;
 			ls_tcp_destroy(nif, c, now);
 			continue;
 		}
@@ -494,6 +495,38 @@ void ls_tcp_frag_needed(struct ls_netif *nif, const unsigned char *quote,
 		c->dupacks = 0;
 		c->limited = 0;
 		ls_tcp_retransmit(nif, c, now);
+		return;
+	}
+}
+
+/*
+ * RFC 5927: as above, the quoted segment must be unacknowledged, and an
+ * open connection is never closed on the word of ICMP.
+ */
+void ls_tcp_unreachable(struct ls_netif *nif, const unsigned char *dst,
+			const unsigned char *seg, int refused,
+			enum ls_tcp_error error, ls_time_t now)
+{
+	unsigned int lport = get16(seg), rport = get16(seg + 2);
+	uint32_t seq = get32(seg + 4);
+	int i;
+
+	for (i = 0; i < LS_TCP_CONNS; i++) {
+		struct ls_tcp_conn *c = &nif->tcp[i];
+
+		if (c->state == LS_TCP_FREE || c->state == LS_TCP_TIME_WAIT ||
+		    c->local_port != lport || c->port != rport ||
+		    memcmp(c->ip, dst, 4) != 0)
+			continue;
+		if (SEQ_LT(seq, c->snd_una) || !SEQ_LT(seq, c->snd_nxt))
+			return;
+		if (refused && (c->state == LS_TCP_SYN_SENT ||
+				(c->state == LS_TCP_SYN_RCVD && c->active))) {
+			c->error = error;
+			ls_tcp_destroy(nif, c, now);
+		} else {
+			c->soft_error = 1;
+		}
 		return;
 	}
 }

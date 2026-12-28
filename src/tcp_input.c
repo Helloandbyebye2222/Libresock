@@ -222,6 +222,7 @@ static void established(struct ls_tcp_conn *c, uint32_t seq, uint32_t ack,
 	c->snd_wl1 = seq;
 	c->snd_wl2 = ack;
 	c->retries = 0;
+	c->soft_error = 0;
 	c->ka_timer = now;
 	ls_tcp_cc_init(c);
 	ls_tcp_rtt_end(c, now);
@@ -451,6 +452,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 			ls_tcp_sack_trim(c);
 			c->timer = now;
 			c->retries = 0;
+			c->soft_error = 0;
 			c->dupacks = 0;
 			ts = timestamp(c, seg, hlen);
 			if (ts != NULL)
@@ -506,6 +508,7 @@ void ls_tcp_input(struct ls_netif *nif, const unsigned char *src,
 		}
 		if (window == 0)
 			c->retries = 0; /* alive, just not reading */
+		c->soft_error = 0;
 	}
 
 	if (c->fin_sent && c->snd_una == c->snd_nxt) {

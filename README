@@ -49,6 +49,14 @@ replaces a random entry once it is full.  Sequence numbers there are SYN
 cookies, so a replaced peer can still connect, and a flood of SYNs does
 not keep real clients out.
 
+ICMP errors about our packets are checked against what we sent.  A port
+or protocol unreachable ends a connection attempt, as LS_TCP_REFUSED or
+LS_TCP_UNREACHABLE.  Other errors, and any on an open connection, close
+nothing: if the retries then run out, the error is LS_TCP_UNREACHABLE.
+ls_udp_set_error_handler reports port and host unreachable for a UDP
+port.  UDP has no sequence numbers, so anyone who guesses both ports can
+forge such a report: treat it as a hint.
+
 Keepalive is off unless ls_tcp_set_keepalive turns it on: an idle
 connection is then probed, and closed if nothing answers.
 

@@ -506,13 +506,13 @@ Step 2: ICMP errors (RFC 1122, RFC 5927)
   [x] Update README
 
   Part B: ICMP errors
-  [ ] Check that the quoted packet is one of ours
-  [ ] TCP: treat unreachable messages for open connections as soft
+  [x] Check that the quoted packet is one of ours
+  [x] TCP: treat unreachable messages for open connections as soft
       errors
-  [ ] TCP: decide which errors end a connection attempt early
-  [ ] UDP: report port and host unreachable to the sender
-  [ ] Unit tests, including forged and truncated messages
-  [ ] Done when: sending to a closed UDP port is reported
+  [x] TCP: decide which errors end a connection attempt early
+  [x] UDP: report port and host unreachable to the sender
+  [x] Unit tests, including forged and truncated messages
+  [x] Done when: sending to a closed UDP port is reported
 
 Step 3: Address announcement and conflicts (RFC 5227)
   [ ] Announce the address by ARP once it is configured
