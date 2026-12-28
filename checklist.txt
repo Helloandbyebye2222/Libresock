@@ -487,13 +487,13 @@ Step 1: SYN flood protection
   [x] Done when: a flood of SYNs does not stop a real client connecting
 
 Step 1b: SYN cookie limits
-  [ ] While cookies are in use, drop, not reset, a segment with data or
+  [x] While cookies are in use, drop, not reset, a segment with data or
       FIN that fails the cookie check
-  [ ] Raise LS_TCP_SYNS from 32 to 256
-  [ ] Unit tests: a lost ACK followed by data, out-of-order first
+  [x] Raise LS_TCP_SYNS from 32 to 256
+  [x] Unit tests: a lost ACK followed by data, out-of-order first
       segments and a server that speaks first
-  [ ] Update README
-  [ ] Done when: a cookie client whose ACK and first data segment are
+  [x] Update README
+  [x] Done when: a cookie client whose ACK and first data segment are
       lost still connects
 
 Step 2: ICMP errors (RFC 1122, RFC 5927)

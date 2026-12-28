@@ -272,6 +272,94 @@ static void test_bad_cookie(void)
 	CHECK(seen[0][LS_TCP_CLOSED] == 1);
 }
 
+/*
+ * A cookie client whose final ACK is lost.  Leaves it connected and the
+ * server knowing nothing.
+ */
+static void lose_cookie_ack(void)
+{
+	begin();
+	flood(LS_TCP_SYNS, 10);
+	connect_client(20);
+	while (step(1, 0, 20)) /* the SYN */
+		;
+	while (step(0, 0, 20)) /* the SYN-ACK */
+		;
+	while (step(1, 1, 20)) /* the ACK */
+		;
+	CHECK(seen[0][LS_TCP_CONNECTED] == 1 && connections() == 0);
+}
+
+/* Call tick for the client until it has had time to send again. */
+static void client_waits(ls_time_t from, ls_time_t to)
+{
+	ls_time_t t;
+
+	for (t = from; t <= to; t += 50) {
+		ls_tcp_tick(&nif[0], t);
+		flush(t);
+	}
+}
+
+/* Data from the client makes up for the lost ACK. */
+static void test_lost_ack(void)
+{
+	lose_cookie_ack();
+	ls_tcp_send(&nif[0], conn[0], data, 10, 30);
+	flush(30);
+	CHECK(seen[1][LS_TCP_ACCEPT] == 1 && conn[1] != NULL);
+	CHECK(conn[1] != NULL && conn[1]->rcv_len == 10);
+}
+
+/*
+ * The first data segment is lost too.  What follows it cannot pass the
+ * cookie check, but must not be reset: the first one will come again.
+ */
+static void test_out_of_order(void)
+{
+	lose_cookie_ack();
+	ls_tcp_send(&nif[0], conn[0], data, 4000, 30);
+	CHECK(count[1] > 1);
+	step(1, 1, 30);
+	flush(30);
+	CHECK(seen[0][LS_TCP_CLOSED] == 0 && connections() == 0);
+	client_waits(50, 10000);
+	CHECK(seen[0][LS_TCP_CLOSED] == 0 && seen[1][LS_TCP_ACCEPT] == 1);
+	CHECK(conn[1] != NULL && conn[1]->rcv_len == 4000);
+}
+
+/* The same when the client closes at once and its FIN arrives first. */
+static void test_early_fin(void)
+{
+	lose_cookie_ack();
+	ls_tcp_send(&nif[0], conn[0], data, 10, 30);
+	ls_tcp_close(&nif[0], conn[0], 30);
+	step(1, 1, 30); /* the data, leaving the FIN */
+	CHECK(count[1] == 1);
+	flush(30);
+	CHECK(seen[0][LS_TCP_CLOSED] == 0 && connections() == 0);
+	client_waits(50, 10000);
+	CHECK(seen[1][LS_TCP_ACCEPT] == 1);
+	CHECK(conn[1] != NULL && conn[1]->rcv_len == 10);
+}
+
+/*
+ * The limit that remains: a client that waits for us to speak first has
+ * nothing to send again.  Once cookies are old, its data is reset.
+ */
+static void test_server_speaks_first(void)
+{
+	ls_time_t late = 3 * (ls_time_t)LS_TCP_COOKIE_SLOT;
+
+	lose_cookie_ack();
+	client_waits(50, 60000);
+	CHECK(seen[1][LS_TCP_ACCEPT] == 0 && connections() == 0);
+	CHECK(seen[0][LS_TCP_CLOSED] == 0);
+	ls_tcp_send(&nif[0], conn[0], data, 10, late);
+	flush(late);
+	CHECK(seen[0][LS_TCP_CLOSED] == 1 && connections() == 0);
+}
+
 /* With every connection taken, a handshake waits in the queue. */
 static void test_full_table(void)
 {
@@ -302,6 +390,10 @@ int main(void)
 	test_flood(0);
 	test_flood(LS_TCP_COOKIE_SLOT); /* from the slot before */
 	test_bad_cookie();
+	test_lost_ack();
+	test_out_of_order();
+	test_early_fin();
+	test_server_speaks_first();
 	test_full_table();
 	if (bad)
 		return 1;

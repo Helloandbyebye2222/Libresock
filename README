@@ -43,7 +43,7 @@ ls_tcp_abort resets one connection and frees it at once, and
 ls_tcp_unlisten stops accepting on a port.
 
 A handshake waits in a queue of its own, not in the connection table,
-until the peer completes it.  When the 32 places are taken, new SYNs
+until the peer completes it.  When the 256 places are taken, new SYNs
 are answered with SYN cookies, so a flood of them does not keep real
 clients out.
 
@@ -89,8 +89,10 @@ Limitations
     never sent again: if the ACK that returns it is lost and the peer
     waits for us to speak first, we do not learn of the connection.
     Cookies keep the peer's window scale and SACK, round its MSS down to
-    one of 8 sizes, and are accepted for 64 to 128 seconds.  SYN cookies
-    do nothing against peers that complete their handshakes.
+    one of 8 sizes, and are accepted for 64 to 128 seconds.  For up to
+    128 seconds after a cookie is sent, a segment with data or FIN that
+    belongs to no connection on a listening port is dropped, not reset.
+    SYN cookies do nothing against peers that complete their handshakes.
   - At most 8 separate out-of-order ranges are kept per TCP connection.
   - Selective acknowledgement blocks (RFC 2018) are sent only on
     segments without data.  Recovery is simplified from RFC 6675, and

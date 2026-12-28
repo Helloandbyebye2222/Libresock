@@ -246,6 +246,14 @@ struct ls_tcp_conn *ls_tcp_passive(struct ls_netif *nif,
 		if (l != NULL && !(flags & SYN) &&
 		    check_cookie(nif, &key, seg, hlen, now))
 			return promote(nif, &key, l, 0, now);
+		/*
+		 * A cookie only matches where the peer's data starts.  If
+		 * its ACK and first segment were lost, what follows must
+		 * not be reset: the first segment will come again.
+		 */
+		if (l != NULL && !(flags & SYN) &&
+		    (dlen > 0 || (flags & FIN)) && now < nif->tcp_cookie_until)
+			return NULL;
 		ls_tcp_send_rst(nif, src, key.local_port, key.port,
 				get32(seg + 8), 0, RST, now);
 		return NULL;

@@ -26,7 +26,7 @@
  * connections.  When all these are taken, SYN cookies are used.
  */
 #ifndef LS_TCP_SYNS
-#define LS_TCP_SYNS 32
+#define LS_TCP_SYNS 256
 #endif
 #define LS_TCP_SYN_RETRIES 5	  /* times a SYN-ACK is sent again */
 #define LS_TCP_COOKIE_SLOT 64000  /* ms; a cookie lasts one or two */
